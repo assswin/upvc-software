@@ -611,7 +611,7 @@ export function generateWorkshopOrderPDF(
 
         cellText(
           'glassType',
-          cleanAscii(item.mirror.glassType || item.input.glassType || ''),
+          cleanAscii(item.input.glassType || ''),
           6.5
         );
 
@@ -934,9 +934,7 @@ export function generateGlassFactoryOrderPDF(
               doc.setFont('helvetica', 'normal');
               doc.setFontSize(8);
               doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
-              const specification = cleanAscii(
-                item.mirror.glassType || item.input.glassType || ''
-              );
+              const specification = cleanAscii(item.input.glassType || '');
               if (specification) {
                 const lines = doc
                   .splitTextToSize(specification, col.width - 4)

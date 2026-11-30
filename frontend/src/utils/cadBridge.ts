@@ -145,7 +145,7 @@ export function convertMeasurementsToCalculationResults(
       windowNumber: idx + 1,
       windowLabel: label,
       variantLetter: row.variantLetter || undefined,
-      glassType: row.glassType || '5mm_single',
+      glassType: row.glassType.trim() || undefined,
       modelId: rawModel,
       identificationColor: row.identificationColor,
     };
