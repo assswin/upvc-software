@@ -551,9 +551,8 @@ function Measurements({
               })
             )
 
-            const orderedRows = sortRowsByModelType(loadedRows)
-            lastEmittedRowsRef.current = orderedRows
-            setRows(orderedRows)
+            lastEmittedRowsRef.current = loadedRows
+            setRows(loadedRows)
           }
         }
 
@@ -766,15 +765,15 @@ function Measurements({
     field: K,
     value: MeasurementRow[K]
   ) => {
-    setRows((currentRows) => {
-      const updatedRows = currentRows.map((row) =>
+    setRows((currentRows) =>
+      currentRows.map((row) =>
         row.id === id ? { ...row, [field]: value } : row
       )
+    )
+  }
 
-      return field === 'modelId'
-        ? sortRowsByModelType(updatedRows)
-        : updatedRows
-    })
+  const sortRows = () => {
+    setRows((currentRows) => sortRowsByModelType(currentRows))
   }
 
   const startRenaming = (row: MeasurementRow) => {
@@ -1490,6 +1489,15 @@ function Measurements({
             style={{ background: '#3b82f6' }}
           >
             {t('+ Add Window', '+ ஜன்னல் சேர்க்க')}
+          </button>
+
+          <button
+            type="button"
+            onClick={sortRows}
+            style={{ background: '#7c3aed' }}
+            title={t('Sort windows by model type', 'மாடல் வகைப்படி ஜன்னல்களை வரிசைப்படுத்து')}
+          >
+            {t('↕ Sort by Model', '↕ மாடல் வரிசை')}
           </button>
 
           <button
