@@ -6,6 +6,7 @@ import { A4FabricationModal } from '../components/A4FabricationModal'
 import { WindowVisualizer2D } from '../components/WindowVisualizer2D'
 import { convertMeasurementsToCalculationResults } from '../utils/cadBridge'
 import { getModelColor } from '../utils/modelColors'
+import { sortRowsByModelType } from '../utils/modelOrdering'
 import { generateProjectSerialNumber } from '../utils/projectSerials'
 import { resolveWindowLabels } from '../utils/windowIdentity'
 import { apiUrl, authFetch } from '../utils/api'
@@ -550,8 +551,9 @@ function Measurements({
               })
             )
 
-            lastEmittedRowsRef.current = loadedRows
-            setRows(loadedRows)
+            const orderedRows = sortRowsByModelType(loadedRows)
+            lastEmittedRowsRef.current = orderedRows
+            setRows(orderedRows)
           }
         }
 
@@ -764,11 +766,15 @@ function Measurements({
     field: K,
     value: MeasurementRow[K]
   ) => {
-    setRows((currentRows) =>
-      currentRows.map((row) =>
+    setRows((currentRows) => {
+      const updatedRows = currentRows.map((row) =>
         row.id === id ? { ...row, [field]: value } : row
       )
-    )
+
+      return field === 'modelId'
+        ? sortRowsByModelType(updatedRows)
+        : updatedRows
+    })
   }
 
   const startRenaming = (row: MeasurementRow) => {

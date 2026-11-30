@@ -253,6 +253,15 @@ export const WINDOW_MODELS: WindowModelDefinition[] = [
   },
 ];
 
+const modelNameCollator = new Intl.Collator('en', {
+  numeric: true,
+  sensitivity: 'base',
+});
+
+export function compareModelNames(firstName: string, secondName: string): number {
+  return modelNameCollator.compare(firstName, secondName);
+}
+
 export interface CustomDeductionOverrides {
   heightDeductionMM?: number;
   widthDeductionMM?: number;
