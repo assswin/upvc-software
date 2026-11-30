@@ -609,6 +609,12 @@ export function generateWorkshopOrderPDF(
           7
         );
 
+        cellText(
+          'glassType',
+          cleanAscii(item.mirror.glassType || item.input.glassType || ''),
+          6.5
+        );
+
         // Client Fill is deliberately left empty for the user/workshop.
         // No automatic status or default text is inserted.
 
@@ -924,8 +930,25 @@ export function generateGlassFactoryOrderPDF(
               doc.text(`${sqft} sq.ft`, colX + col.width / 2, centerY + 1, { align: 'center' });
               break;
 
-            case 6:
+            case 6: {
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8);
+              doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
+              const specification = cleanAscii(
+                item.mirror.glassType || item.input.glassType || ''
+              );
+              if (specification) {
+                const lines = doc
+                  .splitTextToSize(specification, col.width - 4)
+                  .slice(0, 3);
+                doc.text(lines, colX + 2, centerY, {
+                  align: 'left',
+                  baseline: 'middle',
+                  lineHeightFactor: 1,
+                });
+              }
               break;
+            }
           }
         }
 
