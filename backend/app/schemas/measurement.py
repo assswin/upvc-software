@@ -16,6 +16,7 @@ class MeasurementCreate(BaseModel):
 
     model_id: str | None = Field(default=None, max_length=20)
     variant_letter: str | None = Field(default=None, max_length=10)
+    custom_label: str | None = Field(default=None, max_length=50)
     glass_type: str | None = Field(default=None, max_length=100)
 
     tolerance_mm: Decimal | None = Field(
@@ -62,6 +63,7 @@ class MeasurementResponse(BaseModel):
 
     model_id: str | None
     variant_letter: str | None
+    custom_label: str | None
     glass_type: str | None
 
     tolerance_mm: Decimal

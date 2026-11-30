@@ -152,7 +152,10 @@ def create_project(
 
     max_attempts = 1 if custom_serial else 5
     for attempt in range(max_attempts):
-        serial_val = custom_serial or generate_unique_project_serial_number(db, shop)
+        serial_val = (
+            custom_serial
+            or generate_unique_project_serial_number(db, shop)
+        )
         project = Project(
             shop_id=shop.id,
             customer_id=customer.id,
@@ -174,13 +177,16 @@ def create_project(
             if custom_serial or attempt == max_attempts - 1:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="Project serial number conflicted with an existing record.",
+                    detail=(
+                        "Project serial number conflicted "
+                        "with an existing record."
+                    ),
                 ) from exc
 
 
 # --------------- ATOMIC SAVE ORDER ---------------
 # One request = create-or-update project + batch-sync measurements
-# in a single DB transaction.  Replaces the 2–3 sequential calls
+# in a single DB transaction. Replaces the 2–3 sequential calls
 # the frontend used to make.
 
 @router.post(
@@ -196,7 +202,8 @@ def save_order(
     cleaned_name = body.project.name.strip()
     project_id = body.project_id
 
-    # --- 1. Load or create project (skip redundant Customer/name checks on unchanged updates) ---
+    # --- 1. Load or create project (skip redundant checks on unchanged
+    # updates) ---
     if project_id:
         project = db.scalar(
             select(Project).where(
@@ -265,8 +272,9 @@ def save_order(
                 detail="Active customer not found.",
             )
 
-        # Enforce 1 active project serial per customer: if this customer already
-        # has an active project, update it instead of creating a duplicate PROJ-N.
+        # Enforce 1 active project serial per customer:
+        # if this customer already has an active project, update it
+        # instead of creating a duplicate PROJ-N.
         existing_customer_project = db.scalar(
             select(Project)
             .where(
@@ -285,14 +293,19 @@ def save_order(
             project.input_unit = body.project.input_unit
             project.output_unit = body.project.output_unit
             project.default_tolerance_mm = body.project.default_tolerance_mm
-            project.default_apply_tolerance = body.project.default_apply_tolerance
+            project.default_apply_tolerance = (
+                body.project.default_apply_tolerance
+            )
             if body.project.status:
                 project.status = body.project.status
         else:
             # Custom or auto serial
             custom_serial = (
                 body.project.serial_number.strip().upper()
-                if body.project.serial_number and body.project.serial_number.strip()
+                if (
+                    body.project.serial_number
+                    and body.project.serial_number.strip()
+                )
                 else None
             )
             if custom_serial:
@@ -304,10 +317,16 @@ def save_order(
                 ):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Serial number {custom_serial} already exists in your shop.",
+                        detail=(
+                            f"Serial number {custom_serial} "
+                            "already exists in your shop."
+                        ),
                     )
 
-            serial_val = custom_serial or generate_unique_project_serial_number(db, shop)
+            serial_val = (
+                custom_serial
+                or generate_unique_project_serial_number(db, shop)
+            )
             project = Project(
                 shop_id=shop.id,
                 customer_id=customer.id,
@@ -351,7 +370,10 @@ def save_order(
     if delete_ids.intersection(m_ids):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A measurement cannot be updated and deleted in the same batch.",
+            detail=(
+                "A measurement cannot be updated and deleted "
+                "in the same batch."
+            ),
         )
 
     synced: list[Measurement] = []
@@ -388,6 +410,7 @@ def save_order(
         measurement.width_mm = convert_to_mm(item.width, input_unit)
         measurement.model_id = item.model_id
         measurement.variant_letter = item.variant_letter or ""
+        measurement.custom_label = item.custom_label
         measurement.glass_type = item.glass_type
         measurement.height_additional_mm = item.height_additional_mm
         measurement.width_additional_mm = item.width_additional_mm
@@ -561,7 +584,6 @@ def update_project(
     return project
 
 
-
 @router.patch(
     "/{project_id}/status",
     response_model=ProjectResponse,
@@ -589,7 +611,6 @@ def update_project_status(
     db.commit()
 
     return project
-
 
 
 @router.delete("/{project_id}")

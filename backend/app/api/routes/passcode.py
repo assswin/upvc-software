@@ -1,3 +1,4 @@
+
 import base64
 import hashlib
 import hmac
@@ -55,7 +56,11 @@ def _get_configured_passcodes() -> list[str]:
 
 
 def _get_signing_key() -> bytes:
-    material = os.getenv("SECRET_KEY") or os.getenv("APP_PASSCODES") or "ls-interiors-passcode-key"
+    material = (
+        os.getenv("SECRET_KEY")
+        or os.getenv("APP_PASSCODES")
+        or "ls-interiors-passcode-key"
+    )
     return hashlib.sha256(material.encode("utf-8")).digest()
 
 
@@ -65,40 +70,68 @@ def _sign_session_token(code_hash: str, label: str, session_id: str) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     payload_b64 = base64.urlsafe_b64encode(payload_bytes).decode("ascii")
-    sig = hmac.new(_get_signing_key(), payload_b64.encode("ascii"), hashlib.sha256).hexdigest()
-    return f"{payload_b64}.{sig}"
+    signature = hmac.new(
+        _get_signing_key(),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{payload_b64}.{signature}"
 
 
 def _verify_session_token(token: str) -> dict | None:
     if "." not in token:
         return None
+
     payload_b64, sig = token.rsplit(".", 1)
     expected_sig = hmac.new(
-        _get_signing_key(), payload_b64.encode("ascii"), hashlib.sha256
+        _get_signing_key(),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
     ).hexdigest()
+
     if not hmac.compare_digest(sig, expected_sig):
         return None
+
     try:
-        data = json.loads(base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8"))
-        if not isinstance(data, dict) or not data.get("c") or not data.get("l"):
+        payload = base64.urlsafe_b64decode(
+            payload_b64.encode("ascii")
+        ).decode("utf-8")
+        data = json.loads(payload)
+
+        if (
+            not isinstance(data, dict)
+            or not data.get("c")
+            or not data.get("l")
+        ):
             return None
-        valid_hashes = {_hash_value(c) for c in _get_configured_passcodes()}
+
+        valid_hashes = {
+            _hash_value(code) for code in _get_configured_passcodes()
+        }
         if data["c"] not in valid_hashes:
             return None
+
         return data
     except Exception:
         return None
 
 
-def _ensure_passcode_session(db: Session, code_hash: str, label: str) -> PasscodeSession:
+def _ensure_passcode_session(
+    db: Session,
+    code_hash: str,
+    label: str,
+) -> PasscodeSession:
     ps = db.scalar(
-        select(PasscodeSession).where(PasscodeSession.passcode_hash == code_hash)
+        select(PasscodeSession).where(
+            PasscodeSession.passcode_hash == code_hash
+        )
     )
     if ps is not None:
         return ps
 
     slug = f"passcode-{code_hash[:12]}"
     shop = db.scalar(select(Shop).where(Shop.slug == slug))
+
     if shop is None:
         shop = Shop(
             name=f"LS Interiors {label}",
@@ -124,8 +157,13 @@ def _sync_passcode_shops(db: Session) -> list[PasscodeSession]:
     codes = _get_configured_passcodes()
     if not codes:
         return []
+
     return [
-        _ensure_passcode_session(db, _hash_value(code), f"User {idx}")
+        _ensure_passcode_session(
+            db,
+            _hash_value(code),
+            f"User {idx}",
+        )
         for idx, code in enumerate(codes, start=1)
     ]
 
@@ -133,12 +171,17 @@ def _sync_passcode_shops(db: Session) -> list[PasscodeSession]:
 def _check_rate_limit(client_ip: str) -> None:
     now = datetime.now(timezone.utc)
     lock_expiry = _locked_until.get(client_ip)
+
     if lock_expiry and now < lock_expiry:
         remaining = int((lock_expiry - now).total_seconds())
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many invalid passcode attempts. Try again in {remaining}s.",
+            detail=(
+                "Too many invalid passcode attempts. "
+                f"Try again in {remaining}s."
+            ),
         )
+
     if lock_expiry and now >= lock_expiry:
         _locked_until.pop(client_ip, None)
         _failed_attempts.pop(client_ip, None)
@@ -147,11 +190,18 @@ def _check_rate_limit(client_ip: str) -> None:
 def _record_failure(client_ip: str) -> None:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=LOCKOUT_MINUTES)
-    recent = [t for t in _failed_attempts[client_ip] if t > cutoff]
+    recent = [
+        timestamp
+        for timestamp in _failed_attempts[client_ip]
+        if timestamp > cutoff
+    ]
     recent.append(now)
     _failed_attempts[client_ip] = recent
+
     if len(recent) >= MAX_FAILED_ATTEMPTS:
-        _locked_until[client_ip] = now + timedelta(minutes=LOCKOUT_MINUTES)
+        _locked_until[client_ip] = now + timedelta(
+            minutes=LOCKOUT_MINUTES
+        )
 
 
 @router.post("/login")
@@ -166,6 +216,7 @@ def passcode_login(
     entered = payload.passcode.strip()
     configured = _get_configured_passcodes()
     matched_idx: int | None = None
+
     for idx, code in enumerate(configured, start=1):
         if secrets.compare_digest(entered, code):
             matched_idx = idx
@@ -178,7 +229,11 @@ def passcode_login(
         )
 
     entered_hash = _hash_value(entered)
-    ps = _ensure_passcode_session(db, entered_hash, f"User {matched_idx}")
+    ps = _ensure_passcode_session(
+        db,
+        entered_hash,
+        f"User {matched_idx}",
+    )
 
     now = datetime.now(timezone.utc)
     last_seen = _as_utc(ps.last_seen_at)
@@ -190,14 +245,21 @@ def passcode_login(
     if ps.is_in_use and not is_stale:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This passcode is already in use by another active session.",
+            detail=(
+                "This passcode is already in use "
+                "by another active session."
+            ),
         )
 
     _failed_attempts.pop(client_ip, None)
     _locked_until.pop(client_ip, None)
 
     session_id = secrets.token_hex(16)
-    signed_token = _sign_session_token(entered_hash, ps.label, session_id)
+    signed_token = _sign_session_token(
+        entered_hash,
+        ps.label,
+        session_id,
+    )
     ps.is_in_use = True
     ps.session_token_hash = _hash_value(signed_token)
     ps.last_seen_at = now
@@ -215,17 +277,23 @@ def get_active_passcode_session(
 ) -> PasscodeSession:
     raw_token = credentials.credentials
     token_data = _verify_session_token(raw_token)
+
     if token_data is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session expired or logged out.",
         )
 
-    ps = _ensure_passcode_session(db, token_data["c"], token_data["l"])
+    ps = _ensure_passcode_session(
+        db,
+        token_data["c"],
+        token_data["l"],
+    )
     token_hash = _hash_value(raw_token)
     now = datetime.now(timezone.utc)
 
-    # Fresh serverless container (/tmp DB) without this session yet: hydrate safely
+    # Fresh serverless container (/tmp DB) without this session yet:
+    # hydrate safely.
     if not ps.is_in_use and ps.session_token_hash is None:
         ps.is_in_use = True
         ps.session_token_hash = token_hash
@@ -240,7 +308,10 @@ def get_active_passcode_session(
         )
 
     last_seen = _as_utc(ps.last_seen_at)
-    if last_seen and (now - last_seen).total_seconds() > SESSION_TIMEOUT_SECONDS:
+    if (
+        last_seen
+        and (now - last_seen).total_seconds() > SESSION_TIMEOUT_SECONDS
+    ):
         ps.is_in_use = False
         ps.session_token_hash = None
         db.commit()
@@ -252,6 +323,7 @@ def get_active_passcode_session(
     if last_seen is None or (now - last_seen).total_seconds() >= 45:
         ps.last_seen_at = now
         db.commit()
+
     return ps
 
 

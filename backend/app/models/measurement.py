@@ -93,6 +93,12 @@ class Measurement(Base):
         default="",
     )
 
+    # Optional user-defined window label, e.g. W1, W1a, Kitchen
+    custom_label: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
     glass_type: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True,
