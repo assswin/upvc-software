@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Analytics } from '@vercel/analytics/react'
 
 import Customers, { type Customer } from './pages/Customers'
 import Sidebar, { type Language, type PageKey } from './components/Sidebar'
@@ -210,7 +209,6 @@ function App() {
           <section className="dashboard-placeholder">{currentTitle.en}</section>
         )}
       </main>
-      <Analytics />
     </div>
   )
 }
