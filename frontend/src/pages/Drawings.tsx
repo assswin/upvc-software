@@ -52,6 +52,7 @@ interface BackendMeasurement {
   width?: number | string | null
   model_id?: string | null
   variant_letter?: string | null
+  custom_label?: string | null
   glass_type?: string | null
   tolerance_mm?: number | string | null
   apply_tolerance?: boolean | null
@@ -137,6 +138,7 @@ function mapMeasurementToRow(
     width: measurement.width == null ? '' : String(measurement.width),
     modelId: measurement.model_id || '',
     variantLetter: measurement.variant_letter || '',
+    customLabel: measurement.custom_label || '',
     glassType: measurement.glass_type || '',
     toleranceMm:
       measurement.tolerance_mm == null

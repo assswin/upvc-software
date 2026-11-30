@@ -118,6 +118,7 @@ def get_dashboard_stats(
                 "row_order": m.row_order,
                 "model_id": m.model_id,
                 "variant_letter": m.variant_letter or "",
+                "custom_label": m.custom_label,
                 "height": float(m.height) if m.height is not None else None,
                 "width": float(m.width) if m.width is not None else None,
                 "input_unit": m.input_unit,

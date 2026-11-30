@@ -410,7 +410,11 @@ def save_order(
         measurement.width_mm = convert_to_mm(item.width, input_unit)
         measurement.model_id = item.model_id
         measurement.variant_letter = item.variant_letter or ""
-        measurement.custom_label = item.custom_label
+        measurement.custom_label = (
+            item.custom_label.strip() or None
+            if item.custom_label
+            else None
+        )
         measurement.glass_type = item.glass_type
         measurement.height_additional_mm = item.height_additional_mm
         measurement.width_additional_mm = item.width_additional_mm

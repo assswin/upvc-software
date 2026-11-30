@@ -6,6 +6,7 @@ export type WindowIdentityRow = {
   height: string
   width: string
   variantLetter?: string
+  customLabel?: string
   glassType: string
   toleranceMm: number
   applyTolerance: boolean
@@ -36,8 +37,13 @@ export function resolveWindowLabels(
       currentBaseNumber = ++nextWindowNumber
     }
 
+    const autoLabel = letter
+      ? `W${currentBaseNumber}${letter}`
+      : `W${currentBaseNumber}`
+    const customLabel = row.customLabel?.trim() || ''
+
     return {
-      label: letter ? `W${currentBaseNumber}${letter}` : `W${currentBaseNumber}`,
+      label: customLabel || autoLabel,
       serialNo: letter ? `${currentBaseNumber}${letter}` : String(currentBaseNumber),
     }
   })

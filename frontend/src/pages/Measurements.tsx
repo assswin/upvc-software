@@ -39,6 +39,7 @@ type BackendMeasurement = {
   width?: number | string | null
   model_id?: string | null
   variant_letter?: string | null
+  custom_label?: string | null
   glass_type?: string | null
   tolerance_mm?: number | null
   apply_tolerance?: boolean | null
@@ -94,6 +95,7 @@ export type MeasurementRow = {
   width: string
   modelId: string
   variantLetter?: string
+  customLabel?: string
   glassType: string
   toleranceMm: number
   applyTolerance: boolean
@@ -199,6 +201,7 @@ const createEmptyRow = (
   width: '',
   modelId: '',
   variantLetter: '',
+  customLabel: '',
   glassType: '',
   toleranceMm,
   applyTolerance,
@@ -298,6 +301,8 @@ function Measurements({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [isCadModalOpen, setIsCadModalOpen] = useState(false)
   const [cadSelectedIndex, setCadSelectedIndex] = useState(0)
+  const [renamingRowId, setRenamingRowId] = useState<number | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   const [customerName, setCustomerName] = useState(
     selectedCustomer?.name ?? ''
@@ -527,6 +532,7 @@ function Measurements({
                     : '',
                 modelId: measurement.model_id || '58-2',
                 variantLetter: measurement.variant_letter || '',
+                customLabel: measurement.custom_label || '',
                 glassType: measurement.glass_type || '',
                 toleranceMm:
                   Number(measurement.tolerance_mm) || loadedTolerance,
@@ -740,6 +746,7 @@ function Measurements({
           backendId: undefined,
           syncId: crypto.randomUUID(),
           variantLetter: nextLetter,
+          customLabel: '',
         })
       }
 
@@ -762,6 +769,22 @@ function Measurements({
         row.id === id ? { ...row, [field]: value } : row
       )
     )
+  }
+
+  const startRenaming = (row: MeasurementRow) => {
+    setRenamingRowId(row.id)
+    setRenameDraft(row.customLabel ?? '')
+  }
+
+  const commitRename = (rowId: number) => {
+    updateRow(rowId, 'customLabel', renameDraft.trim())
+    setRenamingRowId(null)
+    setRenameDraft('')
+  }
+
+  const cancelRename = () => {
+    setRenamingRowId(null)
+    setRenameDraft('')
   }
 
   const reletterGroupFromBase = (list: MeasurementRow[], baseIdx: number) => {
@@ -1009,6 +1032,7 @@ function Measurements({
             input_unit: orderData.fromUnit,
             model_id: row.modelId || null,
             variant_letter: row.variantLetter || '',
+            custom_label: row.customLabel?.trim() || null,
             glass_type: row.glassType || null,
             tolerance_mm: row.toleranceMm,
             apply_tolerance: row.applyTolerance,
@@ -1781,14 +1805,111 @@ function Measurements({
                         display: 'flex',
                         flexDirection: 'column',
                         alignItems: 'center',
-                        gap: '3px',
+                        gap: '4px',
                       }}
                     >
-                      <strong
-                        style={{ fontSize: '13px', color: '#1e293b' }}
-                      >
-                        {rowLabel}
-                      </strong>
+                      {renamingRowId === row.id ? (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <input
+                            type="text"
+                            maxLength={50}
+                            autoComplete="off"
+                            autoFocus
+                            value={renameDraft}
+                            onChange={(event) =>
+                              setRenameDraft(event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault()
+                                commitRename(row.id)
+                              } else if (event.key === 'Escape') {
+                                event.preventDefault()
+                                cancelRename()
+                              }
+                            }}
+                            aria-label={t('Rename window', 'ஜன்னல் பெயர் மாற்று')}
+                            style={{
+                              width: '86px',
+                              padding: '3px 6px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              textAlign: 'center',
+                              border: '1px solid #2563eb',
+                              borderRadius: '4px',
+                            }}
+                          />
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            <button
+                              type="button"
+                              onClick={() => commitRename(row.id)}
+                              title={t('Save name', 'பெயரை சேமி')}
+                              style={{
+                                background: '#16a34a',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '4px',
+                                padding: '2px 7px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelRename}
+                              title={t('Cancel rename', 'ரத்து செய்')}
+                              style={{
+                                background: '#e2e8f0',
+                                color: '#334155',
+                                border: 'none',
+                                borderRadius: '4px',
+                                padding: '2px 7px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <strong
+                            style={{ fontSize: '13px', color: '#1e293b' }}
+                          >
+                            {rowLabel}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() => startRenaming(row)}
+                            title={t('Rename window label', 'ஜன்னல் பெயரை மாற்று')}
+                            style={{
+                              background: '#f1f5f9',
+                              color: '#334155',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '4px',
+                              padding: '2px 6px',
+                              fontSize: '10px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {t('Rename', 'பெயர் மாற்று')}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
 

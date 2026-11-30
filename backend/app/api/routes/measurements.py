@@ -72,6 +72,14 @@ def get_active_project(
     return project
 
 
+def _clean_custom_label(label: str | None) -> str | None:
+    """Trim optional custom window label, returning None when blank."""
+    if label is None:
+        return None
+    cleaned = label.strip()
+    return cleaned or None
+
+
 # CREATE MEASUREMENT
 @router.post(
     "/",
@@ -107,6 +115,7 @@ def create_measurement(
         ),
         model_id=measurement_data.model_id,
         variant_letter=measurement_data.variant_letter or "",
+        custom_label=_clean_custom_label(measurement_data.custom_label),
         glass_type=measurement_data.glass_type,
         # Use project defaults when values are not provided.
         tolerance_mm=(
@@ -249,6 +258,7 @@ def batch_create_measurements(
         )
         measurement.model_id = item.model_id
         measurement.variant_letter = item.variant_letter or ""
+        measurement.custom_label = _clean_custom_label(item.custom_label)
         measurement.glass_type = item.glass_type
         measurement.height_additional_mm = item.height_additional_mm
         measurement.width_additional_mm = item.width_additional_mm
@@ -396,6 +406,9 @@ def update_measurement(
     measurement.model_id = measurement_data.model_id
     measurement.variant_letter = (
         measurement_data.variant_letter or ""
+    )
+    measurement.custom_label = _clean_custom_label(
+        measurement_data.custom_label
     )
     measurement.glass_type = measurement_data.glass_type
 

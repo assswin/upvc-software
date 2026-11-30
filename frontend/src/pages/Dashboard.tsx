@@ -10,6 +10,7 @@ interface WindowItem {
   row_order: number
   model_id: string | null
   variant_letter: string | null
+  custom_label?: string | null
   height: number | null
   width: number | null
   input_unit: string
@@ -977,9 +978,10 @@ export default function Dashboard({
                                       if (!letter || currBaseNum === 0) {
                                         currBaseNum = ++nextWinNum
                                       }
+                                      const autoLabel = letter ? `W${currBaseNum}${letter}` : `W${currBaseNum}`
                                       winLabelMap.set(
                                         w.id,
-                                        letter ? `W${currBaseNum}${letter}` : `W${currBaseNum}`
+                                        w.custom_label?.trim() || autoLabel
                                       )
                                     }
 
@@ -994,7 +996,9 @@ export default function Dashboard({
                                         const isWinFinished = win.status === 'finished'
                                         const isUpdating = updatingWindowId === win.id
                                         const windowLabelStr =
-                                          winLabelMap.get(win.id) || `W${win.row_order}`
+                                          win.custom_label?.trim() ||
+                                          winLabelMap.get(win.id) ||
+                                          `W${win.row_order}`
 
                                       return (
                                         <div
