@@ -1,7 +1,11 @@
 
 import { jsPDF } from 'jspdf';
 import type { CalculationResult } from '../types/cad';
-import { WINDOW_MODELS, type WindowModelId } from './slidingCalculations';
+import {
+  compareModelNames,
+  WINDOW_MODELS,
+  type WindowModelId,
+} from './slidingCalculations';
 import { getModelColor, hexToRgb, darkenRgb } from './modelColors';
 
 export interface PDFExportOptions {
@@ -147,16 +151,12 @@ export function generateWorkshopOrderPDF(
   const phone = cleanAscii(options.customerPhone || '');
   const customerSerial = cleanAscii(options.customerSerial || '');
   const dateStr = cleanAscii(options.date || new Date().toLocaleDateString('en-GB'));
-  const modelNameCollator = new Intl.Collator('en', {
-    numeric: true,
-    sensitivity: 'base',
-  });
   const sortedResults = [...results].sort((a, b) => {
     const aModelName =
       getModelDefinition(a)?.name || a.input.modelId || '';
     const bModelName =
       getModelDefinition(b)?.name || b.input.modelId || '';
-    return modelNameCollator.compare(aModelName, bModelName);
+    return compareModelNames(aModelName, bModelName);
   });
 
   const totalPages = Math.max(
@@ -760,6 +760,13 @@ export function generateGlassFactoryOrderPDF(
   const glassItems = results.filter(
     (r) => r.mirror && r.mirror.count > 0 && r.mirror.heightMM > 0 && r.mirror.widthMM > 0
   );
+  glassItems.sort((a, b) => {
+    const aModelName =
+      getModelDefinition(a)?.name || a.input.modelId || '';
+    const bModelName =
+      getModelDefinition(b)?.name || b.input.modelId || '';
+    return compareModelNames(aModelName, bModelName);
+  });
 
   const columns: ColumnDef[] = [
     { header: 'S.NO', subHeader: 'Item No.', width: 14, align: 'center' },
@@ -975,16 +982,38 @@ export function generateGlassFactoryOrderPDF(
 
             case 6: {
               doc.setFont('helvetica', 'normal');
-              doc.setFontSize(8);
               doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
               const specification = cleanAscii(item.input.glassType || '');
               if (specification) {
-                const lines = doc
-                  .splitTextToSize(specification, col.width - 4)
-                  .slice(0, 3);
-                doc.text(lines, colX + 2, centerY, {
+                let fontSize = 15;
+                let lines: string[] = [];
+
+                for (
+                  let candidateSize = 15;
+                  candidateSize >= 8;
+                  candidateSize -= 0.5
+                ) {
+                  doc.setFontSize(candidateSize);
+                  lines = doc.splitTextToSize(specification, col.width - 4);
+                  fontSize = candidateSize;
+                  const lineHeight = (candidateSize * 25.4) / 72;
+                  if (
+                    lines.length <= 3 &&
+                    lines.length * lineHeight <= rowHeight - 2
+                  ) {
+                    break;
+                  }
+                }
+
+                doc.setFontSize(fontSize);
+                const visibleLines = lines.slice(0, 3);
+                const lineHeight = (fontSize * 25.4) / 72;
+                const startY =
+                  centerY -
+                  (visibleLines.length * lineHeight) / 2 +
+                  lineHeight * 0.8;
+                doc.text(visibleLines, colX + 2, startY, {
                   align: 'left',
-                  baseline: 'middle',
                   lineHeightFactor: 1,
                 });
               }
