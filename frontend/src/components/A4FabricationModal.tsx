@@ -583,7 +583,9 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                                 className="a4-left"
                                 style={{ paddingLeft: '8px' }}
                               >
-                                {r.mirror?.glassType || 'Clear 5mm Glass'} (Polished Edges)
+                                {r.input.glassType?.trim()
+                                  ? `${r.input.glassType.trim()} (Polished Edges)`
+                                  : ''}
                               </td>
                             </tr>
                           );
