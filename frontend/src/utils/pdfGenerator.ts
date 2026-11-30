@@ -76,6 +76,29 @@ function cleanAscii(str: string | number | undefined | null): string {
     .trim();
 }
 
+function formatInchesAsFraction(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  let whole = Math.floor(Math.abs(value));
+  let numerator = Math.round((Math.abs(value) - whole) * 16);
+
+  if (numerator === 16) {
+    whole += 1;
+    numerator = 0;
+  }
+
+  if (numerator === 0) return `${sign}${whole}`;
+
+  let denominator = 16;
+  let divisor = numerator;
+  while (denominator % divisor !== 0) {
+    const remainder = denominator % divisor;
+    denominator = divisor;
+    divisor = remainder;
+  }
+
+  return `${sign}${whole ? `${whole} ` : ''}${numerator / divisor}/${denominator / divisor}`;
+}
+
 const INK_DEEP = [15, 23, 42];
 const INK_SECONDARY = [71, 85, 105];
 const INK_HEADER_BG = [241, 245, 249];
@@ -124,16 +147,27 @@ export function generateWorkshopOrderPDF(
   const phone = cleanAscii(options.customerPhone || '');
   const customerSerial = cleanAscii(options.customerSerial || '');
   const dateStr = cleanAscii(options.date || new Date().toLocaleDateString('en-GB'));
+  const modelNameCollator = new Intl.Collator('en', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+  const sortedResults = [...results].sort((a, b) => {
+    const aModelName =
+      getModelDefinition(a)?.name || a.input.modelId || '';
+    const bModelName =
+      getModelDefinition(b)?.name || b.input.modelId || '';
+    return modelNameCollator.compare(aModelName, bModelName);
+  });
 
   const totalPages = Math.max(
     1,
-    Math.ceil(results.length / ROWS_PER_PAGE_LANDSCAPE)
+    Math.ceil(sortedResults.length / ROWS_PER_PAGE_LANDSCAPE)
   );
 
   // Conditional columns are included only when at least one selected
   // window in this order requires that component.
-  const showMeshColumn = results.some(hasMeshOutput);
-  const showMullionColumns = results.some(hasMullionOutput);
+  const showMeshColumn = sortedResults.some(hasMeshOutput);
+  const showMullionColumns = sortedResults.some(hasMullionOutput);
 
   // The widths are scaled proportionally to keep the table exactly
   // within the available A4 landscape width.
@@ -207,7 +241,7 @@ export function generateWorkshopOrderPDF(
     if (page > 0) doc.addPage();
 
     const startIdx = page * ROWS_PER_PAGE_LANDSCAPE;
-    const pageRows = results.slice(
+    const pageRows = sortedResults.slice(
       startIdx,
       startIdx + ROWS_PER_PAGE_LANDSCAPE
     );
@@ -220,7 +254,7 @@ export function generateWorkshopOrderPDF(
     doc.setFontSize(9);
     doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
-    doc.setFontSize(8);
+    doc.setFontSize(9.5);
     doc.text(
       doc.splitTextToSize(`Customer Name : ${customer}`, 72).slice(0, 2),
       MARGIN_LEFT,
@@ -253,7 +287,7 @@ export function generateWorkshopOrderPDF(
       align: 'right',
     });
     doc.text(
-      `Total Windows: ${results.length}`,
+      `Total Windows: ${sortedResults.length}`,
       MARGIN_LEFT + TABLE_WIDTH,
       18,
       { align: 'right' }
@@ -317,7 +351,7 @@ export function generateWorkshopOrderPDF(
         doc.rect(x, headerY, groupWidth, headerTopH);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
+        doc.setFontSize(9.5);
         doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
         doc.text(
@@ -339,7 +373,7 @@ export function generateWorkshopOrderPDF(
           );
 
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(6.5);
+          doc.setFontSize(8.5);
 
           doc.text(
             subColumn.header,
@@ -354,7 +388,7 @@ export function generateWorkshopOrderPDF(
         doc.rect(x, headerY, column.width, headerTotalH);
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.8);
+        doc.setFontSize(9.2);
         doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
         const headerText = column.header;
@@ -369,7 +403,7 @@ export function generateWorkshopOrderPDF(
           );
 
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(5.8);
+          doc.setFontSize(8);
           doc.setTextColor(
             INK_SECONDARY[0],
             INK_SECONDARY[1],
@@ -451,7 +485,7 @@ export function generateWorkshopOrderPDF(
         const cellText = (
           key: WorkshopColumnKey,
           value: string,
-          fontSize = 7,
+          minimumFontSize = 8,
           bold = false,
           color = INK_DEEP
         ) => {
@@ -461,17 +495,26 @@ export function generateWorkshopOrderPDF(
           const x = columnPositions.get(key)!;
 
           doc.setFont('helvetica', bold ? 'bold' : 'normal');
-          doc.setFontSize(fontSize);
           doc.setTextColor(color[0], color[1], color[2]);
 
           if (value) {
-            const wrapped = doc.splitTextToSize(
-              value,
-              column.width - 1.5
-            );
+            let fontSize = 12;
+            let wrapped: string[] = [];
+
+            for (
+              let candidateSize = 12;
+              candidateSize >= minimumFontSize;
+              candidateSize -= 0.5
+            ) {
+              doc.setFontSize(candidateSize);
+              wrapped = doc.splitTextToSize(value, column.width - 2);
+              fontSize = candidateSize;
+              if (wrapped.length <= 2) break;
+            }
 
             const lines = wrapped.slice(0, 2);
-            const lineHeight = 2.8;
+            doc.setFontSize(fontSize);
+            const lineHeight = (fontSize * 25.4) / 72;
             const startY =
               centerY - ((lines.length - 1) * lineHeight) / 2 + 1;
 
@@ -485,38 +528,38 @@ export function generateWorkshopOrderPDF(
         const label =
           item.input.windowLabel || `W${startIdx + rowIndex + 1}`;
 
-        const heightInches = (
+        const heightInches = formatInchesAsFraction(
           item.input.heightInch ||
           item.convertedHeightMM / 25.4
-        ).toFixed(2);
+        );
 
-        const widthInches = (
+        const widthInches = formatInchesAsFraction(
           item.input.widthInch ||
           item.convertedWidthMM / 25.4
-        ).toFixed(2);
+        );
 
         const modelType = cleanAscii(modelDef?.shortCode || item.input.modelId || '');
         const material = cleanAscii(
           modelDef?.material || `${item.frame.profileDepthMM} mm`
         );
 
-        cellText('sNo', label, 7.5, true, INK_ACCENT);
+        cellText('sNo', label, 8.5, true, INK_ACCENT);
 
         cellText(
           'siteDim',
           `${heightInches}" x ${widthInches}"`,
-          6.5
+          8
         );
 
         cellText(
           'outerFrame',
           `${item.convertedHeightMM} x ${item.convertedWidthMM}`,
-          6.5,
+          8,
           true
         );
 
-        cellText('type', modelType, 6.5, true);
-        cellText('material', material, 6.5);
+        cellText('type', modelType, 8, true);
+        cellText('material', material, 8);
 
         // Sash cut measurements and piece counts.
         const sashHeight =
@@ -541,10 +584,10 @@ export function generateWorkshopOrderPDF(
               )
             : '';
 
-        cellText('sashH', sashHeight, 7.5, true, INK_GREEN);
-        cellText('sashW', sashWidth, 7.5, true, INK_GREEN);
-        cellText('sashHPcs', sashHeightPieces, 7);
-        cellText('sashWPcs', sashWidthPieces, 7);
+        cellText('sashH', sashHeight, 8.5, true, INK_GREEN);
+        cellText('sashW', sashWidth, 8.5, true, INK_GREEN);
+        cellText('sashHPcs', sashHeightPieces, 8);
+        cellText('sashWPcs', sashWidthPieces, 8);
 
         // Mullion: only Open Double and Open Triple use this column.
         if (showMullionColumns && hasMullionOutput(item)) {
@@ -559,7 +602,7 @@ export function generateWorkshopOrderPDF(
             mullionLength && mullionLength > 0
               ? String(mullionLength)
               : '',
-            7.5,
+            8.5,
             true,
             INK_GREEN
           );
@@ -569,7 +612,7 @@ export function generateWorkshopOrderPDF(
             mullionLength && mullionLength > 0
               ? String(mullionPieces)
               : '',
-            7
+            8
           );
         }
 
@@ -577,7 +620,7 @@ export function generateWorkshopOrderPDF(
         cellText(
           'interlock',
           item.interlockMM ? String(item.interlockMM) : '',
-          7
+          8
         );
 
         // Glass cut.
@@ -590,7 +633,7 @@ export function generateWorkshopOrderPDF(
         cellText(
           'glassH',
           hasGlass ? String(item.mirror.heightMM) : '',
-          7.5,
+          8.5,
           true,
           INK_SKY
         );
@@ -598,7 +641,7 @@ export function generateWorkshopOrderPDF(
         cellText(
           'glassW',
           hasGlass ? String(item.mirror.widthMM) : '',
-          7.5,
+          8.5,
           true,
           INK_SKY
         );
@@ -606,13 +649,13 @@ export function generateWorkshopOrderPDF(
         cellText(
           'glassQty',
           hasGlass ? String(item.mirror.count) : '',
-          7
+          8
         );
 
         cellText(
           'glassType',
           cleanAscii(item.input.glassType || ''),
-          6.5
+          8
         );
 
         // Client Fill is deliberately left empty for the user/workshop.
@@ -630,7 +673,7 @@ export function generateWorkshopOrderPDF(
             cellText(
               'mesh',
               `${meshPanel.heightMM} x ${meshPanel.widthMM}`,
-              6.5,
+              8,
               true,
               INK_GREEN
             );
