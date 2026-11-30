@@ -52,7 +52,7 @@ def _as_utc(dt: datetime | None) -> datetime | None:
 def _get_configured_passcodes() -> list[str]:
     raw = os.getenv("APP_PASSCODES", "")
     codes = [c.strip() for c in raw.split(",") if c.strip()]
-    return codes[:2]
+    return codes[:3]
 
 
 def _get_signing_key() -> bytes:
