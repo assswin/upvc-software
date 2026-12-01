@@ -1,9 +1,17 @@
 
 import React, { useState } from 'react';
 import type { CalculationResult } from '../types/cad';
-import { WINDOW_MODELS, type WindowModelId } from '../utils/slidingCalculations';
+import {
+  compareModelNames,
+  WINDOW_MODELS,
+  type WindowModelId,
+} from '../utils/slidingCalculations';
 import { getModelColor } from '../utils/modelColors';
-import { generateWorkshopOrderPDF, generateGlassFactoryOrderPDF } from '../utils/pdfGenerator';
+import {
+  formatInchesAsFraction,
+  generateWorkshopOrderPDF,
+  generateGlassFactoryOrderPDF,
+} from '../utils/pdfGenerator';
 import { Download, Printer, X, FileSpreadsheet, Layers } from 'lucide-react';
 import './A4FabricationModal.css';
 
@@ -42,6 +50,18 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
   const [customerPhone, setCustomerPhone] = useState(initialCustomerPhone);
   const [orderDate, setOrderDate] = useState(() => new Date().toLocaleDateString('en-GB'));
   const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const orderedResults = [...results].sort((first, second) => {
+    const firstModelName =
+      WINDOW_MODELS.find(
+        (model) => model.id === (first.input.modelId as WindowModelId)
+      )?.name || first.input.modelId || '';
+    const secondModelName =
+      WINDOW_MODELS.find(
+        (model) => model.id === (second.input.modelId as WindowModelId)
+      )?.name || second.input.modelId || '';
+    return compareModelNames(firstModelName, secondModelName);
+  });
 
   const hasMeshOutput = (result: CalculationResult) =>
     Boolean(
@@ -63,6 +83,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
 
   const handleDownloadPDF = () => {
     setIsExporting(true);
+    setExportError('');
 
     try {
       const options = {
@@ -79,13 +100,17 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
         ? generateWorkshopOrderPDF(results, options)
         : generateGlassFactoryOrderPDF(results, options);
 
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const fileName = sheetType === 'workshop'
-        ? `LS_Interiors_Workshop_Order_${new Date().toISOString().slice(0, 10)}.pdf`
-        : `LS_Interiors_Glass_Factory_Order_${new Date().toISOString().slice(0, 10)}.pdf`;
+        ? `LS_Interiors_Workshop_Order_${timestamp}.pdf`
+        : `LS_Interiors_Glass_Factory_Order_${timestamp}.pdf`;
 
       doc.save(fileName);
     } catch (err) {
       console.error('Failed to export PDF:', err);
+      setExportError(
+        err instanceof Error ? err.message : 'Unable to generate the PDF.'
+      );
     } finally {
       setIsExporting(false);
     }
@@ -259,7 +284,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                   </span>
 
                   <span style={{ fontWeight: 600 }}>
-                    {results.length} {t('மொத்த ஜன்னல்கள்', 'Windows Total')}
+                    {orderedResults.length} {t('மொத்த ஜன்னல்கள்', 'Windows Total')}
                   </span>
                 </div>
               </div>
@@ -317,7 +342,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                         </th>
 
                         <th rowSpan={2} style={{ width: '60px' }}>
-                          {t('நிலை', 'Status')}
+                          {t('ஜன்னல் எண்', 'Window No.')}
                         </th>
                       </tr>
 
@@ -338,7 +363,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                     </thead>
 
                     <tbody>
-                      {results.map((r, i) => {
+                      {orderedResults.map((r, i) => {
                         const modelDef =
                           WINDOW_MODELS.find(
                             (m) => m.id === (r.input.modelId as WindowModelId)
@@ -356,17 +381,17 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                           r.input.identificationColor
                         );
 
-                        const hInStr = (
+                        const hInStr = formatInchesAsFraction(
                           r.input.heightInch
                             ? r.input.heightInch
                             : r.convertedHeightMM / 25.4
-                        ).toFixed(2);
+                        );
 
-                        const wInStr = (
+                        const wInStr = formatInchesAsFraction(
                           r.input.widthInch
                             ? r.input.widthInch
                             : r.convertedWidthMM / 25.4
-                        ).toFixed(2);
+                        );
 
                         const sashHPcs = r.panel.heightMM > 0
                           ? (r.panel.verticalPieces ||
@@ -407,7 +432,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                                   className="a4-row-color-swatch"
                                   style={{ backgroundColor: rowColor }}
                                 />
-                                <span>{r.input.windowLabel || `W${i + 1}`}</span>
+                                <span>{i + 1}</span>
                               </div>
                             </td>
 
@@ -490,10 +515,13 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                                 : '-'}
                             </td>
 
-                            <td className="a4-center" />
+                            <td className="a4-center">
+                              {r.input.glassType?.trim() || ''}
+                            </td>
 
-                            {/* Status is intentionally always blank. */}
-                            <td className="a4-center" />
+                            <td className="a4-center a4-bold text-blue">
+                              {r.input.windowLabel || `W${i + 1}`}
+                            </td>
                           </tr>
                         );
                       })}
@@ -518,8 +546,14 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                     </thead>
 
                     <tbody>
-                      {results
-                        .filter((r) => r.mirror && r.mirror.count > 0)
+                      {orderedResults
+                        .filter(
+                          (r) =>
+                            r.mirror &&
+                            r.mirror.count > 0 &&
+                            r.mirror.heightMM > 0 &&
+                            r.mirror.widthMM > 0
+                        )
                         .map((r, i) => {
                           const rowColor = getModelColor(
                             r.input.modelId,
@@ -615,7 +649,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
         <div className="a4-modal-footer">
           <span style={{ fontSize: '12px', color: '#94a3b8' }}>
             <Layers className="w-4 h-4 inline mr-1" />
-            {results.length}{' '}
+            {orderedResults.length}{' '}
             {t('ஜன்னல்கள் ஏற்றுமதிக்குத் தயார்', 'windows ready for export')}
           </span>
 
@@ -652,6 +686,14 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
             </button>
           </div>
         </div>
+        {exportError && (
+          <div
+            role="alert"
+            style={{ color: '#fca5a5', padding: '0 24px 12px', fontSize: '12px' }}
+          >
+            {t('PDF ஏற்றுமதி தோல்வியடைந்தது', 'PDF export failed')}: {exportError}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -80,7 +80,7 @@ function cleanAscii(str: string | number | undefined | null): string {
     .trim();
 }
 
-function formatInchesAsFraction(value: number): string {
+export function formatInchesAsFraction(value: number): string {
   const sign = value < 0 ? '-' : '';
   let whole = Math.floor(Math.abs(value));
   let numerator = Math.round((Math.abs(value) - whole) * 120);
