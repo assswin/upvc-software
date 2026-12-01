@@ -1805,11 +1805,21 @@ function Measurements({
                         `ஜன்னல் வரிசை எண் ${rowLabel}`
                       )}
                       title={t(
-                        `Leave blank to use ${rowLabel}, or enter a custom window number.`,
-                        `${rowLabel} பயன்படுத்த காலியாக விடவும் அல்லது தனிப்பயன் ஜன்னல் எண்ணை உள்ளிடவும்.`
+                        `Select the number and type a custom one. Press Escape to restore ${rowLabel}.`,
+                        `தனிப்பயன் எண்ணை உள்ளிட தற்போதைய எண்ணைத் தேர்ந்தெடுக்கவும். ${rowLabel}-ஐ மீட்டமைக்க Escape அழுத்தவும்.`
                       )}
-                      placeholder={rowLabel}
-                      value={row.customLabel ?? ''}
+                      value={row.customLabel?.trim() || rowLabel}
+                      onFocus={(event) => {
+                        if (!row.customLabel?.trim()) {
+                          event.currentTarget.select()
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          updateRow(row.id, 'customLabel', '')
+                          event.currentTarget.blur()
+                        }
+                      }}
                       onChange={(event) =>
                         updateRow(row.id, 'customLabel', event.target.value)
                       }
