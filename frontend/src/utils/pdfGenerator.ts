@@ -53,7 +53,6 @@ type WorkshopColumnKey =
   | 'glassW'
   | 'glassQty'
   | 'glassType'
-  | 'windowSerial'
   | 'mesh';
 
 interface WorkshopColumn {
@@ -172,7 +171,7 @@ export function generateWorkshopOrderPDF(
   // The widths are scaled proportionally to keep the table exactly
   // within the available A4 landscape width.
   const baseColumns: WorkshopColumn[] = [
-    { key: 'sNo', header: 'Si.No.', width: 10 },
+    { key: 'sNo', header: 'Si.No.', width: 14 },
     { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 23 },
     { key: 'outerFrame', header: 'Outer Frame', subHeader: 'H x W (mm)', width: 22 },
     { key: 'type', header: 'Model Type', width: 24 },
@@ -218,7 +217,6 @@ export function generateWorkshopOrderPDF(
     { key: 'glassQty', header: 'No.Pcs', width: 8, group: 'Glass Cut (mm)' },
 
     { key: 'glassType', header: 'Glass Type', width: 15 },
-    { key: 'windowSerial', header: 'Window No.', width: 14 },
   ];
 
   const totalBaseWidth = baseColumns.reduce((sum, column) => sum + column.width, 0);
@@ -526,8 +524,7 @@ export function generateWorkshopOrderPDF(
         };
 
         const label =
-          item.input.windowLabel || `W${startIdx + rowIndex + 1}`;
-        const serialNumber = String(startIdx + rowIndex + 1);
+          cleanAscii(item.input.windowLabel || `W${startIdx + rowIndex + 1}`);
 
         const heightInches = formatInchesAsFraction(
           item.input.heightInch ||
@@ -544,8 +541,7 @@ export function generateWorkshopOrderPDF(
           modelDef?.material || `${item.frame.profileDepthMM} mm`
         );
 
-        cellText('sNo', serialNumber, 8.5, true, INK_ACCENT);
-        cellText('windowSerial', label, 8.5, true, INK_ACCENT);
+        cellText('sNo', label, 8.5, true, INK_ACCENT);
 
         cellText(
           'siteDim',

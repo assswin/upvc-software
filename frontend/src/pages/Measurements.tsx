@@ -302,8 +302,6 @@ function Measurements({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false)
   const [isCadModalOpen, setIsCadModalOpen] = useState(false)
   const [cadSelectedIndex, setCadSelectedIndex] = useState(0)
-  const [renamingRowId, setRenamingRowId] = useState<number | null>(null)
-  const [renameDraft, setRenameDraft] = useState('')
 
   const [customerName, setCustomerName] = useState(
     selectedCustomer?.name ?? ''
@@ -774,22 +772,6 @@ function Measurements({
 
   const sortRows = () => {
     setRows((currentRows) => sortRowsByModelType(currentRows))
-  }
-
-  const startRenaming = (row: MeasurementRow) => {
-    setRenamingRowId(row.id)
-    setRenameDraft(row.customLabel ?? '')
-  }
-
-  const commitRename = (rowId: number) => {
-    updateRow(rowId, 'customLabel', renameDraft.trim())
-    setRenamingRowId(null)
-    setRenameDraft('')
-  }
-
-  const cancelRename = () => {
-    setRenamingRowId(null)
-    setRenameDraft('')
   }
 
   const reletterGroupFromBase = (list: MeasurementRow[], baseIdx: number) => {
@@ -1747,7 +1729,7 @@ function Measurements({
         <table className="measurement-table">
           <thead>
             <tr>
-              <th rowSpan={2}>{t('S.No / Var', 'வ.எண்')}</th>
+              <th rowSpan={2}>{t('S.No / Window No.', 'வ.எண் / ஜன்னல் எண்')}</th>
               <th rowSpan={2}>{t('Colour', 'நிறம்')}</th>
               <th rowSpan={2}>
                 {t('Height × Width', 'உயரம் × அகலம்')}
@@ -1814,117 +1796,33 @@ function Measurements({
               return (
                 <tr key={row.id}>
                   <td>
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      {renamingRowId === row.id ? (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
-                        >
-                          <input
-                            type="text"
-                            maxLength={50}
-                            autoComplete="off"
-                            autoFocus
-                            value={renameDraft}
-                            onChange={(event) =>
-                              setRenameDraft(event.target.value)
-                            }
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault()
-                                commitRename(row.id)
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault()
-                                cancelRename()
-                              }
-                            }}
-                            aria-label={t('Rename window', 'ஜன்னல் பெயர் மாற்று')}
-                            style={{
-                              width: '86px',
-                              padding: '3px 6px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              textAlign: 'center',
-                              border: '1px solid #2563eb',
-                              borderRadius: '4px',
-                            }}
-                          />
-                          <div style={{ display: 'flex', gap: '4px' }}>
-                            <button
-                              type="button"
-                              onClick={() => commitRename(row.id)}
-                              title={t('Save name', 'பெயரை சேமி')}
-                              style={{
-                                background: '#16a34a',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '4px',
-                                padding: '2px 7px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              ✓
-                            </button>
-                            <button
-                              type="button"
-                              onClick={cancelRename}
-                              title={t('Cancel rename', 'ரத்து செய்')}
-                              style={{
-                                background: '#e2e8f0',
-                                color: '#334155',
-                                border: 'none',
-                                borderRadius: '4px',
-                                padding: '2px 7px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <strong
-                            style={{ fontSize: '13px', color: '#1e293b' }}
-                          >
-                            {rowLabel}
-                          </strong>
-                          <button
-                            type="button"
-                            onClick={() => startRenaming(row)}
-                            title={t('Rename window label', 'ஜன்னல் பெயரை மாற்று')}
-                            style={{
-                              background: '#f1f5f9',
-                              color: '#334155',
-                              border: '1px solid #cbd5e1',
-                              borderRadius: '4px',
-                              padding: '2px 6px',
-                              fontSize: '10px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {t('Rename', 'பெயர் மாற்று')}
-                          </button>
-                        </>
+                    <input
+                      type="text"
+                      maxLength={50}
+                      autoComplete="off"
+                      aria-label={t(
+                        `Window serial number ${rowLabel}`,
+                        `ஜன்னல் வரிசை எண் ${rowLabel}`
                       )}
-                    </div>
+                      title={t(
+                        `Leave blank to use ${rowLabel}, or enter a custom window number.`,
+                        `${rowLabel} பயன்படுத்த காலியாக விடவும் அல்லது தனிப்பயன் ஜன்னல் எண்ணை உள்ளிடவும்.`
+                      )}
+                      placeholder={rowLabel}
+                      value={row.customLabel ?? ''}
+                      onChange={(event) =>
+                        updateRow(row.id, 'customLabel', event.target.value)
+                      }
+                      style={{
+                        width: '86px',
+                        padding: '3px 6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        textAlign: 'center',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '4px',
+                      }}
+                    />
                   </td>
 
                   <td>
