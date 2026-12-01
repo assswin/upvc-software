@@ -53,6 +53,7 @@ type WorkshopColumnKey =
   | 'glassW'
   | 'glassQty'
   | 'glassType'
+  | 'windowSerial'
   | 'mesh';
 
 interface WorkshopColumn {
@@ -217,6 +218,7 @@ export function generateWorkshopOrderPDF(
     { key: 'glassQty', header: 'No.Pcs', width: 8, group: 'Glass Cut (mm)' },
 
     { key: 'glassType', header: 'Glass Type', width: 15 },
+    { key: 'windowSerial', header: 'Window No.', width: 14 },
   ];
 
   const totalBaseWidth = baseColumns.reduce((sum, column) => sum + column.width, 0);
@@ -542,6 +544,7 @@ export function generateWorkshopOrderPDF(
         );
 
         cellText('sNo', label, 8.5, true, INK_ACCENT);
+        cellText('windowSerial', label, 8.5, true, INK_ACCENT);
 
         cellText(
           'siteDim',

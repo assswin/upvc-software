@@ -340,6 +340,10 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                         <th rowSpan={2} style={{ width: '85px' }}>
                           {t('கண்ணாடி வகை', 'Glass Type')}
                         </th>
+
+                        <th rowSpan={2} style={{ width: '60px' }}>
+                          {t('ஜன்னல் எண்', 'Window No.')}
+                        </th>
                       </tr>
 
                       <tr className="a4-sub-heading">
@@ -360,6 +364,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
 
                     <tbody>
                       {orderedResults.map((r, i) => {
+                        const windowLabel =
+                          r.input.windowLabel || `W${i + 1}`;
                         const modelDef =
                           WINDOW_MODELS.find(
                             (m) => m.id === (r.input.modelId as WindowModelId)
@@ -428,7 +434,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                                   className="a4-row-color-swatch"
                                   style={{ backgroundColor: rowColor }}
                                 />
-                                <span>{r.input.windowLabel || `W${i + 1}`}</span>
+                                <span>{windowLabel}</span>
                               </div>
                             </td>
 
@@ -513,6 +519,10 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
 
                             <td className="a4-center">
                               {r.input.glassType?.trim() || ''}
+                            </td>
+
+                            <td className="a4-center a4-bold text-blue">
+                              {windowLabel}
                             </td>
                           </tr>
                         );
