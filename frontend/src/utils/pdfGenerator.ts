@@ -53,7 +53,7 @@ type WorkshopColumnKey =
   | 'glassW'
   | 'glassQty'
   | 'glassType'
-  | 'clientFill'
+  | 'windowSerial'
   | 'mesh';
 
 interface WorkshopColumn {
@@ -83,24 +83,24 @@ function cleanAscii(str: string | number | undefined | null): string {
 function formatInchesAsFraction(value: number): string {
   const sign = value < 0 ? '-' : '';
   let whole = Math.floor(Math.abs(value));
-  let numerator = Math.round((Math.abs(value) - whole) * 16);
+  let numerator = Math.round((Math.abs(value) - whole) * 120);
 
-  if (numerator === 16) {
+  if (numerator === 120) {
     whole += 1;
     numerator = 0;
   }
 
   if (numerator === 0) return `${sign}${whole}`;
 
-  let denominator = 16;
-  let divisor = numerator;
-  while (denominator % divisor !== 0) {
-    const remainder = denominator % divisor;
-    denominator = divisor;
-    divisor = remainder;
+  let gcdA = numerator;
+  let gcdB = 120;
+  while (gcdB !== 0) {
+    const remainder = gcdA % gcdB;
+    gcdA = gcdB;
+    gcdB = remainder;
   }
 
-  return `${sign}${whole ? `${whole} ` : ''}${numerator / divisor}/${denominator / divisor}`;
+  return `${sign}${whole ? `${whole} ` : ''}${numerator / gcdA}/${120 / gcdA}`;
 }
 
 const INK_DEEP = [15, 23, 42];
@@ -218,7 +218,7 @@ export function generateWorkshopOrderPDF(
     { key: 'glassQty', header: 'No.Pcs', width: 8, group: 'Glass Cut (mm)' },
 
     { key: 'glassType', header: 'Glass Type', width: 15 },
-    { key: 'clientFill', header: 'Client Fill', width: 12 },
+    { key: 'windowSerial', header: 'Window No.', width: 14 },
   ];
 
   const totalBaseWidth = baseColumns.reduce((sum, column) => sum + column.width, 0);
@@ -527,6 +527,7 @@ export function generateWorkshopOrderPDF(
 
         const label =
           item.input.windowLabel || `W${startIdx + rowIndex + 1}`;
+        const serialNumber = String(startIdx + rowIndex + 1);
 
         const heightInches = formatInchesAsFraction(
           item.input.heightInch ||
@@ -543,7 +544,8 @@ export function generateWorkshopOrderPDF(
           modelDef?.material || `${item.frame.profileDepthMM} mm`
         );
 
-        cellText('sNo', label, 8.5, true, INK_ACCENT);
+        cellText('sNo', serialNumber, 8.5, true, INK_ACCENT);
+        cellText('windowSerial', label, 8.5, true, INK_ACCENT);
 
         cellText(
           'siteDim',
@@ -657,9 +659,6 @@ export function generateWorkshopOrderPDF(
           cleanAscii(item.input.glassType || ''),
           8
         );
-
-        // Client Fill is deliberately left empty for the user/workshop.
-        // No automatic status or default text is inserted.
 
         if (showMeshColumn && hasMeshOutput(item)) {
           const meshPanel = item.additionalPanels?.find(

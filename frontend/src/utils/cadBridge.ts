@@ -129,8 +129,8 @@ export function convertMeasurementsToCalculationResults(
     }
 
     const input: WindowInput = {
-      widthInch: Number(widthInch.toFixed(2)),
-      heightInch: Number(heightInch.toFixed(2)),
+      widthInch: Number(widthInch.toFixed(6)),
+      heightInch: Number(heightInch.toFixed(6)),
       widthCm: fromUnit === 'cm' ? wNum : undefined,
       heightCm: fromUnit === 'cm' ? hNum : undefined,
       widthMM: fromUnit === 'mm' ? wNum : undefined,
