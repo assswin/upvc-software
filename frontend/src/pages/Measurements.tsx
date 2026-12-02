@@ -771,7 +771,13 @@ function Measurements({
   }
 
   const sortRows = () => {
-    setRows((currentRows) => sortRowsByModelType(currentRows))
+    setRows((currentRows) =>
+      sortRowsByModelType(currentRows).map((row) => ({
+        ...row,
+        variantLetter: '',
+        customLabel: '',
+      }))
+    )
   }
 
   const reletterGroupFromBase = (list: MeasurementRow[], baseIdx: number) => {
