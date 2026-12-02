@@ -304,9 +304,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                           <div className="a4-sub-th">{t('அங்குலத்தில்', 'Enter in Inches')}</div>
                         </th>
 
-                        <th rowSpan={2} style={{ width: '95px' }}>
+                        <th colSpan={2} style={{ width: '96px' }}>
                           {t('வெளி சட்டகம் (mm)', 'Outer Frame (mm)')}
-                          <div className="a4-sub-th">(H × W)</div>
                         </th>
 
                         <th colSpan={3} style={{ width: '250px' }}>
@@ -347,6 +346,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                       </tr>
 
                       <tr className="a4-sub-heading">
+                        <th>H</th>
+                        <th>W</th>
                         <th style={{ width: '130px' }}>{t('மாடல் பெயர்', 'Model Name')}</th>
                         <th style={{ width: '60px' }}>{t('மாடல் வகை', 'Model Type')}</th>
                         <th style={{ width: '60px' }}>{t('பொருள்', 'Material')}</th>
@@ -446,7 +447,11 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                             </td>
 
                             <td className="a4-center a4-bold">
-                              {r.convertedHeightMM} × {r.convertedWidthMM}
+                              {r.convertedHeightMM}
+                            </td>
+
+                            <td className="a4-center a4-bold">
+                              {r.convertedWidthMM}
                             </td>
 
                             <td

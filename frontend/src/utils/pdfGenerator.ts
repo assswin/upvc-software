@@ -39,7 +39,8 @@ interface ColumnDef {
 type WorkshopColumnKey =
   | 'sNo'
   | 'siteDim'
-  | 'outerFrame'
+  | 'outerFrameH'
+  | 'outerFrameW'
   | 'type'
   | 'material'
   | 'sashH'
@@ -172,14 +173,15 @@ export function generateWorkshopOrderPDF(
   // The widths are scaled proportionally to keep the table exactly
   // within the available A4 landscape width.
   const baseColumns: WorkshopColumn[] = [
-    { key: 'sNo', header: 'Si.No.', width: 14 },
-    { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 23 },
-    { key: 'outerFrame', header: 'Outer Frame', subHeader: 'H x W (mm)', width: 22 },
-    { key: 'type', header: 'Model Type', width: 24 },
+    { key: 'sNo', header: 'Si.No.', width: 12 },
+    { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 22 },
+    { key: 'outerFrameH', header: 'H', width: 13, group: 'Outer Frame (mm)' },
+    { key: 'outerFrameW', header: 'W', width: 13, group: 'Outer Frame (mm)' },
+    { key: 'type', header: 'Model Type', width: 25 },
     { key: 'material', header: 'Material', subHeader: '(mm)', width: 12 },
 
-    { key: 'sashH', header: 'H', width: 13, group: 'Sash Cut (mm)' },
-    { key: 'sashW', header: 'W', width: 13, group: 'Sash Cut (mm)' },
+    { key: 'sashH', header: 'H', width: 12.5, group: 'Sash Cut (mm)' },
+    { key: 'sashW', header: 'W', width: 12.5, group: 'Sash Cut (mm)' },
     { key: 'sashHPcs', header: 'H Pcs', width: 9, group: 'Sash Cut (mm)' },
     { key: 'sashWPcs', header: 'W Pcs', width: 9, group: 'Sash Cut (mm)' },
 
@@ -188,13 +190,13 @@ export function generateWorkshopOrderPDF(
           {
             key: 'mullionH' as const,
             header: 'H - 6',
-            width: 13,
+            width: 12,
             group: 'Mullion (mm)',
           },
           {
             key: 'mullionQty' as const,
             header: 'No.Pcs',
-            width: 8,
+            width: 9.5,
             group: 'Mullion (mm)',
           },
         ]
@@ -208,16 +210,16 @@ export function generateWorkshopOrderPDF(
             key: 'mesh' as const,
             header: '2.5T Mesh',
             subHeader: 'H x W (mm)',
-            width: 20,
+            width: 19,
           },
         ]
       : []),
 
     { key: 'glassH', header: 'H', width: 12, group: 'Glass Cut (mm)' },
     { key: 'glassW', header: 'W', width: 12, group: 'Glass Cut (mm)' },
-    { key: 'glassQty', header: 'No.Pcs', width: 8, group: 'Glass Cut (mm)' },
+    { key: 'glassQty', header: 'No.Pcs', width: 9.5, group: 'Glass Cut (mm)' },
 
-    { key: 'glassType', header: 'Glass Type', width: 15 },
+    { key: 'glassType', header: 'Glass Type', width: 13 },
     { key: 'windowSerial', header: 'Window No.', width: 14 },
   ];
 
@@ -350,8 +352,16 @@ export function generateWorkshopOrderPDF(
 
         doc.rect(x, headerY, groupWidth, headerTopH);
 
+        let groupFontSize = 9.5;
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
+        doc.setFontSize(groupFontSize);
+        while (
+          groupFontSize > 6.5 &&
+          doc.getTextWidth(column.group) > groupWidth - 2
+        ) {
+          groupFontSize -= 0.5;
+          doc.setFontSize(groupFontSize);
+        }
         doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
         doc.text(
@@ -372,8 +382,16 @@ export function generateWorkshopOrderPDF(
             headerBottomH
           );
 
+          let subFontSize = 8.5;
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(8.5);
+          doc.setFontSize(subFontSize);
+          while (
+            subFontSize > 6 &&
+            doc.getTextWidth(subColumn.header) > subColumn.width - 1.5
+          ) {
+            subFontSize -= 0.5;
+            doc.setFontSize(subFontSize);
+          }
 
           doc.text(
             subColumn.header,
@@ -553,9 +571,16 @@ export function generateWorkshopOrderPDF(
         );
 
         cellText(
-          'outerFrame',
-          `${item.convertedHeightMM} x ${item.convertedWidthMM}`,
-          8,
+          'outerFrameH',
+          String(item.convertedHeightMM),
+          8.5,
+          true
+        );
+
+        cellText(
+          'outerFrameW',
+          String(item.convertedWidthMM),
+          8.5,
           true
         );
 
