@@ -55,7 +55,8 @@ type WorkshopColumnKey =
   | 'glassQty'
   | 'glassType'
   | 'windowSerial'
-  | 'mesh';
+  | 'meshH'
+  | 'meshW';
 
 interface WorkshopColumn {
   key: WorkshopColumnKey;
@@ -174,11 +175,11 @@ export function generateWorkshopOrderPDF(
   // within the available A4 landscape width.
   const baseColumns: WorkshopColumn[] = [
     { key: 'sNo', header: 'Si.No.', width: 12 },
-    { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 22 },
+    { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 21 },
     { key: 'outerFrameH', header: 'H', width: 13, group: 'Outer Frame (mm)' },
     { key: 'outerFrameW', header: 'W', width: 13, group: 'Outer Frame (mm)' },
-    { key: 'type', header: 'Model Type', width: 25 },
-    { key: 'material', header: 'Material', subHeader: '(mm)', width: 12 },
+    { key: 'type', header: 'Model Type', width: 26.5 },
+    { key: 'material', header: 'Material', subHeader: '(mm)', width: 11.5 },
 
     { key: 'sashH', header: 'H', width: 12.5, group: 'Sash Cut (mm)' },
     { key: 'sashW', header: 'W', width: 12.5, group: 'Sash Cut (mm)' },
@@ -207,10 +208,16 @@ export function generateWorkshopOrderPDF(
     ...(showMeshColumn
       ? [
           {
-            key: 'mesh' as const,
-            header: '2.5T Mesh',
-            subHeader: 'H x W (mm)',
-            width: 19,
+            key: 'meshH' as const,
+            header: 'H',
+            width: 12,
+            group: '2.5T Mesh (mm)',
+          },
+          {
+            key: 'meshW' as const,
+            header: 'W',
+            width: 12,
+            group: '2.5T Mesh (mm)',
           },
         ]
       : []),
@@ -694,9 +701,17 @@ export function generateWorkshopOrderPDF(
 
           if (meshPanel) {
             cellText(
-              'mesh',
-              `${meshPanel.heightMM} x ${meshPanel.widthMM}`,
-              8,
+              'meshH',
+              String(meshPanel.heightMM),
+              8.5,
+              true,
+              INK_GREEN
+            );
+
+            cellText(
+              'meshW',
+              String(meshPanel.widthMM),
+              8.5,
               true,
               INK_GREEN
             );

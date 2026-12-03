@@ -317,8 +317,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                         </th>
 
                         {showMeshColumn && (
-                          <th rowSpan={2} style={{ width: '80px' }}>
-                            {t('கொசு வலை (H × W)', 'Mesh (H × W)')}
+                          <th colSpan={2} style={{ width: '100px' }}>
+                            {t('2.5T கொசு வலை (mm)', '2.5T Mesh (mm)')}
                           </th>
                         )}
 
@@ -356,6 +356,13 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                         <th>W</th>
                         <th>{t('உயரம் எண்', 'H Pcs')}</th>
                         <th>{t('அகலம் எண்', 'W Pcs')}</th>
+
+                        {showMeshColumn && (
+                          <>
+                            <th>H</th>
+                            <th>W</th>
+                          </>
+                        )}
 
                         <th>H</th>
                         <th>W</th>
@@ -412,10 +419,6 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                             panel.heightMM > 0 &&
                             panel.widthMM > 0
                         );
-
-                        const meshDimensions = meshPanel
-                          ? `${meshPanel.heightMM} × ${meshPanel.widthMM}`
-                          : '-';
 
                         return (
                           <tr key={r.id || i} style={{ backgroundColor: rowColor }}>
@@ -483,9 +486,14 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                             <td className="a4-center">{sashWPcs}</td>
 
                             {showMeshColumn && (
-                              <td className="a4-center a4-bold">
-                                {meshPanel ? `${meshDimensions} mm` : ''}
-                              </td>
+                              <>
+                                <td className="a4-center a4-bold text-green">
+                                  {meshPanel ? meshPanel.heightMM : ''}
+                                </td>
+                                <td className="a4-center a4-bold text-green">
+                                  {meshPanel ? meshPanel.widthMM : ''}
+                                </td>
+                              </>
                             )}
 
                             {showMullionColumn && (
