@@ -1,4 +1,8 @@
-import { apiUrl, authFetch } from './api'
+import {
+  apiUrl,
+  authFetch,
+  getShopDefaultFormulasStorageKey,
+} from './api'
 import type { CustomDeductionOverrides } from './slidingCalculations'
 
 export const DRAFT_FORMULAS_KEY = 'ls-interiors-draft-formulas'
@@ -7,6 +11,68 @@ export const CUSTOMER_FORMULAS_KEY = 'ls-interiors-customer-formulas'
 const LEGACY_FORMULAS_KEY = 'ls-interiors-custom-formulas'
 
 export type FormulasMap = Record<string, CustomDeductionOverrides>
+export type FormulaSource = 'project' | 'customer' | 'shop_default' | 'builtin'
+export type FormulaSettingsResult = {
+  formulas: FormulasMap
+  source: FormulaSource
+}
+
+export function resolveFormulaPriority(
+  projectFormulas?: FormulasMap,
+  customerFormulas?: FormulasMap,
+  shopDefaultFormulas?: FormulasMap
+): { formulas: FormulasMap; source: FormulaSource } {
+  if (projectFormulas && Object.keys(projectFormulas).length > 0) {
+    return { formulas: projectFormulas, source: 'project' }
+  }
+  if (customerFormulas && Object.keys(customerFormulas).length > 0) {
+    return { formulas: customerFormulas, source: 'customer' }
+  }
+  if (shopDefaultFormulas && Object.keys(shopDefaultFormulas).length > 0) {
+    return { formulas: shopDefaultFormulas, source: 'shop_default' }
+  }
+  return { formulas: {}, source: 'builtin' }
+}
+
+export function shouldPersistFormulaEdit(
+  dirty: boolean,
+  explicitScope: 'project' | 'customer' | 'shop' | null
+): boolean {
+  return dirty && explicitScope !== null
+}
+
+export function loadLocalShopDefaultFormulas(): FormulasMap {
+  try {
+    const storageKey = getShopDefaultFormulasStorageKey()
+    if (!storageKey) return {}
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as FormulasMap) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function saveLocalShopDefaultFormulas(
+  formulas: FormulasMap,
+  notify = true
+): void {
+  try {
+    const storageKey = getShopDefaultFormulasStorageKey()
+    if (!storageKey) return
+    if (Object.keys(formulas).length === 0) {
+      localStorage.removeItem(storageKey)
+    } else {
+      localStorage.setItem(storageKey, JSON.stringify(formulas))
+    }
+    if (notify) {
+      notifyFormulasUpdated()
+    }
+  } catch (e) {
+    console.error(e)
+  }
+}
 
 export function notifyFormulasUpdated(): void {
   window.dispatchEvent(new CustomEvent('ls-formulas-updated'))
@@ -122,9 +188,12 @@ export function loadLocalCustomerOrProjectFormulas(
     }
   }
   if (customerId) {
-    return loadLocalCustomerFormulas(customerId)
+    const customerFormulas = loadLocalCustomerFormulas(customerId)
+    if (Object.keys(customerFormulas).length > 0) {
+      return customerFormulas
+    }
   }
-  return projectId ? {} : loadDraftFormulas()
+  return loadLocalShopDefaultFormulas()
 }
 
 export function saveLocalCustomerOrProjectFormulas(
@@ -135,12 +204,10 @@ export function saveLocalCustomerOrProjectFormulas(
 ): void {
   if (projectId) {
     saveLocalProjectFormulas(projectId, formulas, false)
-  }
-  if (customerId) {
+  } else if (customerId) {
     saveLocalCustomerFormulas(customerId, formulas, false)
-  }
-  if (!customerId && !projectId) {
-    saveDraftFormulas(formulas)
+  } else {
+    saveLocalShopDefaultFormulas(formulas, notify)
     return
   }
   if (notify) {
@@ -152,10 +219,13 @@ export async function fetchCustomerOrProjectFormulas(
   customerId?: string | null,
   projectId?: string | null
 ): Promise<FormulasMap> {
-  if (!customerId && !projectId) {
-    return loadDraftFormulas()
-  }
+  return (await fetchCustomerOrProjectFormulaSettings(customerId, projectId)).formulas
+}
 
+export async function fetchCustomerOrProjectFormulaSettings(
+  customerId?: string | null,
+  projectId?: string | null
+): Promise<FormulaSettingsResult> {
   const params = new URLSearchParams()
   if (customerId) params.set('customer_id', customerId)
   if (projectId) params.set('project_id', projectId)
@@ -165,28 +235,60 @@ export async function fetchCustomerOrProjectFormulas(
       apiUrl(`/settings/formulas?${params.toString()}`)
     )
     if (!response.ok) {
-      return loadLocalCustomerOrProjectFormulas(customerId, projectId)
+      const formulas = loadLocalCustomerOrProjectFormulas(customerId, projectId)
+      if (!customerId && !projectId) {
+        return {
+          formulas,
+          source: Object.keys(formulas).length > 0 ? 'shop_default' : 'builtin',
+        }
+      }
+      if (projectId && Object.keys(loadLocalProjectFormulas(projectId)).length > 0) {
+        return { formulas, source: 'project' }
+      }
+      if (customerId && Object.keys(loadLocalCustomerFormulas(customerId)).length > 0) {
+        return { formulas, source: 'customer' }
+      }
+      return {
+        formulas,
+        source: Object.keys(formulas).length > 0 ? 'shop_default' : 'builtin',
+      }
     }
-    const data: { formulas?: FormulasMap } = await response.json()
+    const data: { formulas?: FormulasMap; source?: FormulaSource } =
+      await response.json()
     const formulas =
       data?.formulas && typeof data.formulas === 'object' ? data.formulas : {}
-    saveLocalCustomerOrProjectFormulas(customerId, projectId, formulas, false)
-    return formulas
+    if (!customerId && !projectId) {
+      saveLocalShopDefaultFormulas(formulas, false)
+    }
+    return { formulas, source: data.source || 'builtin' }
   } catch {
-    return loadLocalCustomerOrProjectFormulas(customerId, projectId)
+    const formulas = loadLocalCustomerOrProjectFormulas(customerId, projectId)
+    if (!customerId && !projectId) {
+      return {
+        formulas,
+        source: Object.keys(formulas).length > 0 ? 'shop_default' : 'builtin',
+      }
+    }
+    if (projectId && Object.keys(loadLocalProjectFormulas(projectId)).length > 0) {
+      return { formulas, source: 'project' }
+    }
+    if (customerId && Object.keys(loadLocalCustomerFormulas(customerId)).length > 0) {
+      return { formulas, source: 'customer' }
+    }
+    return {
+      formulas,
+      source: Object.keys(formulas).length > 0 ? 'shop_default' : 'builtin',
+    }
   }
 }
 
 export async function saveCustomerOrProjectFormulasToServer(
   customerId: string | null | undefined,
   projectId: string | null | undefined,
-  formulas: FormulasMap
+  formulas: FormulasMap,
+  options: { keepalive?: boolean } = {}
 ): Promise<boolean> {
   saveLocalCustomerOrProjectFormulas(customerId, projectId, formulas, true)
-
-  if (!customerId && !projectId) {
-    return true
-  }
 
   try {
     const response = await authFetch(apiUrl('/settings/formulas'), {
@@ -197,6 +299,7 @@ export async function saveCustomerOrProjectFormulasToServer(
         project_id: projectId || null,
         formulas,
       }),
+      keepalive: options.keepalive,
     })
     return response.ok
   } catch (e) {

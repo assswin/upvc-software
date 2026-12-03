@@ -8,10 +8,13 @@ import {
 } from '../utils/slidingCalculations';
 import { getModelColor } from '../utils/modelColors';
 import {
-  formatInchesAsFraction,
   generateWorkshopOrderPDF,
   generateGlassFactoryOrderPDF,
 } from '../utils/pdfGenerator';
+import {
+  formatOriginalDimensions,
+  getMeasurementUnitHeader,
+} from '../utils/measurementFormatting';
 import { Download, Printer, X, FileSpreadsheet, Layers } from 'lucide-react';
 import './A4FabricationModal.css';
 
@@ -78,10 +81,18 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
   };
   const showMeshColumn = results.some(hasMeshOutput);
   const showMullionColumn = results.some(hasMullionOutput);
+  const measurementUnitHeader = getMeasurementUnitHeader(
+    results.map((result) => result.input),
+    isTamil ? 'ta' : 'en'
+  );
+  const measurementUnitText =
+    measurementUnitHeader === 'Inches'
+      ? t('அங்குலத்தில்', 'Enter in Inches')
+      : `${t('அளவீட்டு அலகு', 'Unit')}: ${measurementUnitHeader}`;
 
   if (!isOpen) return null;
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     setIsExporting(true);
     setExportError('');
 
@@ -97,8 +108,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
       };
 
       const doc = sheetType === 'workshop'
-        ? generateWorkshopOrderPDF(results, options)
-        : generateGlassFactoryOrderPDF(results, options);
+        ? await generateWorkshopOrderPDF(results, options)
+        : await generateGlassFactoryOrderPDF(results, options);
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       const fileName = sheetType === 'workshop'
@@ -116,7 +127,7 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     try {
       const options = {
         customerName: customerName.trim() || 'General Customer',
@@ -129,13 +140,16 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
       };
 
       const doc = sheetType === 'workshop'
-        ? generateWorkshopOrderPDF(results, options)
-        : generateGlassFactoryOrderPDF(results, options);
+        ? await generateWorkshopOrderPDF(results, options)
+        : await generateGlassFactoryOrderPDF(results, options);
 
       doc.autoPrint();
       window.open(doc.output('bloburl'), '_blank');
     } catch (err) {
       console.error('Failed to trigger print:', err);
+      setExportError(
+        err instanceof Error ? err.message : 'Unable to prepare the PDF for printing.'
+      );
     }
   };
 
@@ -299,9 +313,9 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                           {t('வ.எண்', 'S.No')}
                         </th>
 
-                        <th rowSpan={2} style={{ width: '90px' }}>
+                        <th rowSpan={2} style={{ width: '140px' }}>
                           {t('உயரம் × அகலம்', 'Height × Width')}
-                          <div className="a4-sub-th">{t('அங்குலத்தில்', 'Enter in Inches')}</div>
+                          <div className="a4-sub-th">{measurementUnitText}</div>
                         </th>
 
                         <th colSpan={2} style={{ width: '96px' }}>
@@ -391,16 +405,8 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
                           r.input.identificationColor
                         );
 
-                        const hInStr = formatInchesAsFraction(
-                          r.input.heightInch
-                            ? r.input.heightInch
-                            : r.convertedHeightMM / 25.4
-                        );
-
-                        const wInStr = formatInchesAsFraction(
-                          r.input.widthInch
-                            ? r.input.widthInch
-                            : r.convertedWidthMM / 25.4
+                        const originalDimensions = formatOriginalDimensions(
+                          r.input
                         );
 
                         const sashHPcs = r.panel.heightMM > 0
@@ -444,9 +450,11 @@ export const A4FabricationModal: React.FC<A4FabricationModalProps> = ({
 
                             <td
                               className="a4-center"
-                              style={{ whiteSpace: 'nowrap' }}
+                              style={{ whiteSpace: 'nowrap', minWidth: '140px' }}
                             >
-                              {hInStr} × {wInStr}"
+                              {[originalDimensions.height, originalDimensions.width]
+                                .filter(Boolean)
+                                .join(' × ')}
                             </td>
 
                             <td className="a4-center a4-bold">

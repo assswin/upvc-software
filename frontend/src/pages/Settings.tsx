@@ -2,14 +2,22 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Language } from '../components/Sidebar'
 import type { Customer } from './Customers'
-import { apiUrl, authFetch } from '../utils/api'
 import {
-  clearDraftFormulas,
-  fetchCustomerOrProjectFormulas,
+  apiUrl,
+  authFetch,
+  getShopDefaultFormulasStorageKey,
+} from '../utils/api'
+import {
+  fetchCustomerOrProjectFormulaSettings,
   loadLocalCustomerOrProjectFormulas,
   saveCustomerOrProjectFormulasToServer,
-  saveLocalCustomerOrProjectFormulas,
+  type FormulaSource,
 } from '../utils/formulaStorage'
+import {
+  FormulaSaveQueue,
+  getFormulaScopeKey,
+  type FormulaSaveScope,
+} from '../utils/formulaSaveQueue'
 import {
   calculateSlidingWindow,
   WINDOW_MODELS,
@@ -17,6 +25,16 @@ import {
   type CustomDeductionOverrides,
 } from '../utils/slidingCalculations'
 import './Settings.css'
+
+const formulaSaveQueue = new FormulaSaveQueue(async (task) => {
+  if (task.authScopeKey !== getShopDefaultFormulasStorageKey()) return false
+  return saveCustomerOrProjectFormulasToServer(
+    task.customerId,
+    task.projectId,
+    task.formulas,
+    { keepalive: true }
+  )
+})
 
 type ModelFormulaPreset = {
   name: string
@@ -449,19 +467,64 @@ export default function Settings({
       selectedProjectId
     )
   )
+  const [formulaDirty, setFormulaDirty] = useState(false)
+  const [formulaSource, setFormulaSource] =
+    useState<FormulaSource>('builtin')
   const [saveStatus, setSaveStatus] = useState<string>('')
+  const [saveFailed, setSaveFailed] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
-  const syncTimerRef = useRef<number | null>(null)
   const latestFormulasRef = useRef(customFormulas)
-  const latestCustomerIdRef = useRef(effectiveCustomerId)
-  const latestProjectIdRef = useRef(effectiveProjectId)
-  const hasPendingSyncRef = useRef(false)
+  const formulaRevisionRef = useRef(0)
+  const authScopeKey = getShopDefaultFormulasStorageKey()
+  const currentFormulaScopeKey = `${authScopeKey ?? 'no-session'}:${getFormulaScopeKey(
+    effectiveCustomerId,
+    effectiveProjectId
+  )}`
+  const currentFormulaScopeRef = useRef<FormulaSaveScope>({
+    key: currentFormulaScopeKey,
+    authScopeKey,
+    customerId: effectiveCustomerId,
+    projectId: effectiveProjectId,
+  })
+
+  useEffect(() => {
+    currentFormulaScopeRef.current = {
+      key: currentFormulaScopeKey,
+      authScopeKey,
+      customerId: effectiveCustomerId,
+      projectId: effectiveProjectId,
+    }
+  }, [authScopeKey, currentFormulaScopeKey, effectiveCustomerId, effectiveProjectId])
 
   useEffect(() => {
     latestFormulasRef.current = customFormulas
-    latestCustomerIdRef.current = effectiveCustomerId
-    latestProjectIdRef.current = effectiveProjectId
-  }, [customFormulas, effectiveCustomerId, effectiveProjectId])
+  }, [customFormulas])
+
+  useEffect(() => {
+    return formulaSaveQueue.subscribe((task, succeeded) => {
+      if (
+        currentFormulaScopeRef.current.key !== task.key ||
+        formulaRevisionRef.current !== task.revision
+      ) {
+        return
+      }
+
+      setFormulaDirty(!succeeded)
+      setSaveFailed(!succeeded)
+      setSaveStatus(
+        succeeded
+          ? language === 'en'
+            ? 'Auto-saved!'
+            : 'தானாகச் சேமிக்கப்பட்டது!'
+          : language === 'en'
+            ? 'Save failed. Changes remain pending; please retry.'
+            : 'சேமிப்பு தோல்வியடைந்தது. மாற்றங்கள் நிலுவையில் உள்ளன; மீண்டும் முயற்சிக்கவும்.'
+      )
+      if (succeeded) {
+        setTimeout(() => setSaveStatus(''), 2000)
+      }
+    })
+  }, [language])
 
   useEffect(() => {
     let cancelled = false
@@ -513,87 +576,93 @@ export default function Settings({
   const activePreset = FORMULA_PRESETS[selectedModel]
   const activeOverrides = customFormulas[selectedModel] || {}
 
-  const persistFormulasLocal = (
-    nextFormulas: Record<string, CustomDeductionOverrides>
-  ) => {
-    saveLocalCustomerOrProjectFormulas(
-      effectiveCustomerId,
-      effectiveProjectId,
-      nextFormulas
-    )
-  }
-
   useEffect(() => {
     let cancelled = false
-    if (!effectiveCustomerId && !effectiveProjectId) {
-      return
-    }
-    const loadFromBackend = async () => {
-      const formulas = await fetchCustomerOrProjectFormulas(
+    const scope: FormulaSaveScope = {
+      key: `${getShopDefaultFormulasStorageKey() ?? 'no-session'}:${getFormulaScopeKey(
         effectiveCustomerId,
         effectiveProjectId
+      )}`,
+      authScopeKey: getShopDefaultFormulasStorageKey(),
+      customerId: effectiveCustomerId,
+      projectId: effectiveProjectId,
+    }
+    const revisionAtLoad = formulaRevisionRef.current
+
+    const loadFromBackend = async () => {
+      const pendingTask = formulaSaveQueue.getPendingTask(scope.key)
+      if (pendingTask) {
+        latestFormulasRef.current = pendingTask.formulas
+        formulaRevisionRef.current = pendingTask.revision
+        setCustomFormulas(pendingTask.formulas)
+        setFormulaSource(
+          pendingTask.projectId
+            ? 'project'
+            : pendingTask.customerId
+              ? 'customer'
+              : 'shop_default'
+        )
+        setFormulaDirty(true)
+
+        const succeeded = await formulaSaveQueue.flush(scope.key)
+        if (
+          !cancelled &&
+          currentFormulaScopeRef.current.key === scope.key &&
+          formulaRevisionRef.current === pendingTask.revision &&
+          !succeeded
+        ) {
+          setSaveFailed(true)
+          setSaveStatus(
+            language === 'en'
+              ? 'Save failed. Changes remain pending; please retry.'
+              : 'சேமிப்பு தோல்வியடைந்தது. மாற்றங்கள் நிலுவையில் உள்ளன; மீண்டும் முயற்சிக்கவும்.'
+          )
+        }
+        return
+      }
+
+      const result = await fetchCustomerOrProjectFormulaSettings(
+        scope.customerId,
+        scope.projectId
       )
-      if (!cancelled) {
-        setCustomFormulas(formulas)
+      if (
+        !cancelled &&
+        currentFormulaScopeRef.current.key === scope.key &&
+        formulaRevisionRef.current === revisionAtLoad
+      ) {
+        latestFormulasRef.current = result.formulas
+        setCustomFormulas(result.formulas)
+        setFormulaSource(result.source)
+        setFormulaDirty(false)
+        setSaveFailed(false)
       }
     }
+
     void loadFromBackend()
     return () => {
       cancelled = true
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current)
-        syncTimerRef.current = null
-      }
-      if (
-        hasPendingSyncRef.current &&
-        (latestCustomerIdRef.current || latestProjectIdRef.current)
-      ) {
-        hasPendingSyncRef.current = false
-        void saveCustomerOrProjectFormulasToServer(
-          latestCustomerIdRef.current,
-          latestProjectIdRef.current,
-          latestFormulasRef.current
-        )
-      }
+      void formulaSaveQueue.flush(scope.key, true)
     }
-  }, [effectiveCustomerId, effectiveProjectId])
-
-  const scheduleBackendSync = (
-    nextFormulas: Record<string, CustomDeductionOverrides>
-  ) => {
-    if (!effectiveCustomerId && !effectiveProjectId) return
-    hasPendingSyncRef.current = true
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current)
-    }
-    const targetCustomerId = effectiveCustomerId
-    const targetProjectId = effectiveProjectId
-    syncTimerRef.current = window.setTimeout(() => {
-      hasPendingSyncRef.current = false
-      void saveCustomerOrProjectFormulasToServer(
-        targetCustomerId,
-        targetProjectId,
-        nextFormulas
-      )
-    }, 600)
-  }
+  }, [effectiveCustomerId, effectiveProjectId, language])
 
   const handleCustomerDropdownChange = async (nextCustomerId: string) => {
-    if (
-      hasPendingSyncRef.current &&
-      (effectiveCustomerId || effectiveProjectId)
-    ) {
-      hasPendingSyncRef.current = false
-      if (syncTimerRef.current !== null) {
-        window.clearTimeout(syncTimerRef.current)
-        syncTimerRef.current = null
+    const scope = currentFormulaScopeRef.current
+    if (formulaSaveQueue.getPendingTask(scope.key)) {
+      setIsSyncing(true)
+      const succeeded = await formulaSaveQueue.flush(scope.key)
+      setIsSyncing(false)
+      if (!succeeded) {
+        setFormulaDirty(true)
+        setSaveFailed(true)
+        setSaveStatus(
+          language === 'en'
+            ? 'Save failed. Changes remain pending; please retry before switching.'
+            : 'சேமிப்பு தோல்வியடைந்தது. மாற்றங்கள் நிலுவையில் உள்ளன; மீண்டும் முயற்சிக்கவும்.'
+        )
+        return
       }
-      await saveCustomerOrProjectFormulasToServer(
-        effectiveCustomerId,
-        effectiveProjectId,
-        latestFormulasRef.current
-      )
     }
+
     if (!nextCustomerId) {
       onSelectCustomer?.(null, null)
       return
@@ -607,88 +676,172 @@ export default function Settings({
     field: keyof CustomDeductionOverrides,
     value: number | undefined
   ) => {
-    setCustomFormulas((prev) => {
-      const current = prev[selectedModel] || {}
-      const updatedOverrides: CustomDeductionOverrides = {
-        ...current,
-        [field]: value,
-      }
-      if (field === 'meshWidthAdditionMM') {
-        delete updatedOverrides.meshWidthDeductionMM
-      } else if (field === 'meshWidthDeductionMM') {
-        delete updatedOverrides.meshWidthAdditionMM
-      }
-      const updatedAll = {
-        ...prev,
-        [selectedModel]: updatedOverrides,
-      }
-      persistFormulasLocal(updatedAll)
-      scheduleBackendSync(updatedAll)
-      return updatedAll
-    })
-    setSaveStatus(
-      language === 'en' ? 'Auto-saved!' : 'தானாகச் சேமிக்கப்பட்டது!'
+    setFormulaSource(
+      effectiveProjectId
+        ? 'project'
+        : effectiveCustomerId
+          ? 'customer'
+          : 'shop_default'
     )
-    setTimeout(() => setSaveStatus(''), 2000)
+    const currentFormulas = latestFormulasRef.current
+    const current = currentFormulas[selectedModel] || {}
+    const updatedOverrides: CustomDeductionOverrides = {
+      ...current,
+      [field]: value,
+    }
+    if (field === 'meshWidthAdditionMM') {
+      delete updatedOverrides.meshWidthDeductionMM
+    } else if (field === 'meshWidthDeductionMM') {
+      delete updatedOverrides.meshWidthAdditionMM
+    }
+    const updatedAll = {
+      ...currentFormulas,
+      [selectedModel]: updatedOverrides,
+    }
+    latestFormulasRef.current = updatedAll
+    setCustomFormulas(updatedAll)
+    setFormulaDirty(true)
+    setSaveFailed(false)
+    setSaveStatus(language === 'en' ? 'Saving...' : 'சேமிக்கிறது...')
+    const task = formulaSaveQueue.schedule(
+      currentFormulaScopeRef.current,
+      updatedAll
+    )
+    formulaRevisionRef.current = task.revision
   }
 
   const saveFormulasNow = async () => {
-    hasPendingSyncRef.current = false
-    if (syncTimerRef.current !== null) {
-      window.clearTimeout(syncTimerRef.current)
-      syncTimerRef.current = null
+    const scope = currentFormulaScopeRef.current
+    const pendingTask = formulaSaveQueue.getPendingTask(scope.key)
+    if (!formulaDirty && !pendingTask) {
+      setSaveStatus(
+        language === 'en'
+          ? 'No changes to save'
+          : 'சேமிக்க மாற்றங்கள் இல்லை'
+      )
+      setTimeout(() => setSaveStatus(''), 2500)
+      return
     }
+
+    const revision = pendingTask?.revision ?? formulaRevisionRef.current
     setIsSyncing(true)
-    persistFormulasLocal(customFormulas)
-    const hasTargetScope = Boolean(effectiveCustomerId || effectiveProjectId)
-    const ok = hasTargetScope
-      ? await saveCustomerOrProjectFormulasToServer(
-          effectiveCustomerId,
-          effectiveProjectId,
-          customFormulas
-        )
-      : true
+    setSaveFailed(false)
+    setSaveStatus(language === 'en' ? 'Saving...' : 'சேமிக்கிறது...')
+    const ok = await formulaSaveQueue.flush(scope.key)
     setIsSyncing(false)
+
+    if (
+      currentFormulaScopeRef.current.key !== scope.key ||
+      formulaRevisionRef.current !== revision
+    ) {
+      return
+    }
+    setFormulaDirty(!ok)
+    setSaveFailed(!ok)
     setSaveStatus(
       ok
-        ? effectiveProjectId
-          ? language === 'en'
-            ? 'Customer Order Formula Settings Saved!'
-            : 'ஆர்டர் ஃபார்முலா அமைப்புகள் சேமிக்கப்பட்டன!'
-          : effectiveCustomerId
+          ? scope.projectId
             ? language === 'en'
-              ? 'Customer Formula Settings Saved!'
-              : 'வாடிக்கையாளர் ஃபார்முலா அமைப்புகள் சேமிக்கப்பட்டன!'
-            : language === 'en'
-              ? 'Draft Preview Saved (Select a customer to save to their profile)'
-              : 'தற்காலிக முன்னோட்டம் சேமிக்கப்பட்டது'
-        : language === 'en'
-          ? 'Saved locally (server sync failed)'
-          : 'உள்ளூரில் சேமிக்கப்பட்டது'
+              ? 'Customer Order Formula Settings Saved!'
+              : 'ஆர்டர் ஃபார்முலா அமைப்புகள் சேமிக்கப்பட்டன!'
+            : scope.customerId
+              ? language === 'en'
+                ? 'Customer Formula Settings Saved!'
+                : 'வாடிக்கையாளர் ஃபார்முலா அமைப்புகள் சேமிக்கப்பட்டன!'
+              : language === 'en'
+                ? 'Shop-Wide Formula Default Saved!'
+                : 'கடைமுழுவதுமான இயல்புநிலை ஃபார்முலா சேமிக்கப்பட்டது!'
+          : language === 'en'
+            ? 'Save failed. Changes remain pending; please retry.'
+            : 'சேமிப்பு தோல்வியடைந்தது. மாற்றங்கள் நிலுவையில் உள்ளன; மீண்டும் முயற்சிக்கவும்.'
     )
-    setTimeout(() => setSaveStatus(''), 2500)
+    if (ok) setTimeout(() => setSaveStatus(''), 2500)
+  }
+
+  const persistReset = async (
+    nextFormulas: Record<string, CustomDeductionOverrides>,
+    successMessage: string
+  ) => {
+    const scope = currentFormulaScopeRef.current
+    latestFormulasRef.current = nextFormulas
+    setCustomFormulas(nextFormulas)
+    setFormulaDirty(true)
+    setSaveFailed(false)
+    setIsSyncing(true)
+    setSaveStatus(language === 'en' ? 'Saving...' : 'சேமிக்கிறது...')
+    const task = formulaSaveQueue.schedule(scope, nextFormulas)
+    formulaRevisionRef.current = task.revision
+
+    const succeeded = await formulaSaveQueue.flush(scope.key)
+    setIsSyncing(false)
+    if (
+      currentFormulaScopeRef.current.key !== scope.key ||
+      formulaRevisionRef.current !== task.revision
+    ) {
+      return
+    }
+    if (!succeeded) {
+      setFormulaDirty(true)
+      setSaveFailed(true)
+      setSaveStatus(
+          language === 'en'
+            ? 'Save failed. Changes remain pending; please retry.'
+            : 'சேமிப்பு தோல்வியடைந்தது. மாற்றங்கள் நிலுவையில் உள்ளன; மீண்டும் முயற்சிக்கவும்.'
+      )
+      return
+    }
+
+    const result = await fetchCustomerOrProjectFormulaSettings(
+      scope.customerId,
+      scope.projectId
+    )
+    if (
+      currentFormulaScopeRef.current.key !== scope.key ||
+      formulaRevisionRef.current !== task.revision
+    ) {
+      return
+    }
+    latestFormulasRef.current = result.formulas
+    setCustomFormulas(result.formulas)
+    setFormulaSource(result.source)
+    setFormulaDirty(false)
+    setSaveFailed(false)
+    setSaveStatus(successMessage)
+    setTimeout(() => setSaveStatus(''), 2000)
   }
 
   const resetCurrentModel = () => {
-    setCustomFormulas((prev) => {
-      const updated = { ...prev }
+    if (
+      formulaSource === 'builtin' &&
+      !effectiveCustomerId &&
+      !effectiveProjectId
+    ) {
+      setFormulaDirty(false)
+      setSaveFailed(false)
+      setSaveStatus(
+          language === 'en'
+            ? 'Reset to workshop defaults'
+            : 'பணிமனை இயல்புநிலைக்கு மீட்டமைக்கப்பட்டது'
+      )
+      setTimeout(() => setSaveStatus(''), 2000)
+      return
+    }
+
+    const updated = { ...latestFormulasRef.current }
+    if (formulaSource !== 'shop_default' || !effectiveCustomerId) {
       delete updated[selectedModel]
-      persistFormulasLocal(updated)
-      if (effectiveCustomerId || effectiveProjectId) {
-        void saveCustomerOrProjectFormulasToServer(
-          effectiveCustomerId,
-          effectiveProjectId,
-          updated
-        )
-      }
-      return updated
-    })
+    } else {
+      for (const modelId of Object.keys(updated)) delete updated[modelId]
+    }
     setSaveStatus(
-      language === 'en'
-        ? 'Reset to workshop defaults'
-        : 'பணிமனை இயல்புநிலைக்கு மீட்டமைக்கப்பட்டது'
+      language === 'en' ? 'Saving...' : 'சேமிக்கிறது...'
     )
-    setTimeout(() => setSaveStatus(''), 2000)
+    void persistReset(
+      updated,
+      language === 'en'
+          ? 'Reset to workshop defaults'
+          : 'பணிமனை இயல்புநிலைக்கு மீட்டமைக்கப்பட்டது'
+    )
   }
 
   const resetAllModels = () => {
@@ -699,22 +852,12 @@ export default function Settings({
     )
     if (!confirmed) return
 
-    setCustomFormulas({})
-    if (effectiveCustomerId || effectiveProjectId) {
-      void saveCustomerOrProjectFormulasToServer(
-        effectiveCustomerId,
-        effectiveProjectId,
-        {}
-      )
-    } else {
-      clearDraftFormulas()
-    }
-    setSaveStatus(
+    void persistReset(
+      {},
       language === 'en'
         ? 'All models reset to defaults'
         : 'அனைத்து மாடல்களும் இயல்புநிலைக்கு மீட்டமைக்கப்பட்டன'
     )
-    setTimeout(() => setSaveStatus(''), 2000)
   }
 
   // Calculate live preview cuts for a standard test dimension (48" x 60" / 1219 x 1524 mm)
@@ -923,7 +1066,12 @@ export default function Settings({
             </div>
 
             {saveStatus && (
-              <span className="settings-save-indicator">✓ {saveStatus}</span>
+              <span
+                className="settings-save-indicator"
+                style={saveFailed ? { color: '#b91c1c' } : undefined}
+              >
+                {saveFailed ? '⚠' : '✓'} {saveStatus}
+              </span>
             )}
           </div>
 

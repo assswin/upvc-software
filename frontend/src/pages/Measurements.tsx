@@ -8,13 +8,18 @@ import { convertMeasurementsToCalculationResults } from '../utils/cadBridge'
 import { getModelColor } from '../utils/modelColors'
 import { sortRowsByModelType } from '../utils/modelOrdering'
 import { generateProjectSerialNumber } from '../utils/projectSerials'
-import { resolveWindowLabels } from '../utils/windowIdentity'
+import {
+  resolveWindowLabels,
+  restoreCustomLabel,
+  serializeCustomLabel,
+} from '../utils/windowIdentity'
 import { apiUrl, authFetch } from '../utils/api'
 import {
   clearDraftFormulas,
-  fetchCustomerOrProjectFormulas,
+  fetchCustomerOrProjectFormulaSettings,
   loadLocalCustomerOrProjectFormulas,
   saveCustomerOrProjectFormulasToServer,
+  type FormulaSource,
 } from '../utils/formulaStorage'
 import {
   calculateSlidingWindow,
@@ -398,6 +403,8 @@ function Measurements({
         initialProjectId ?? null
       )
     )
+  const [formulaSource, setFormulaSource] =
+    useState<FormulaSource>('builtin')
 
   useEffect(() => {
     let cancelled = false
@@ -408,10 +415,11 @@ function Measurements({
       )
     }
 
-    void fetchCustomerOrProjectFormulas(activeCustomerId, activeId).then(
-      (formulas) => {
+    void fetchCustomerOrProjectFormulaSettings(activeCustomerId, activeId).then(
+      (result) => {
         if (!cancelled) {
-          setCustomFormulas(formulas)
+          setCustomFormulas(result.formulas)
+          setFormulaSource(result.source)
         }
       }
     )
@@ -531,7 +539,7 @@ function Measurements({
                     : '',
                 modelId: measurement.model_id || '58-2',
                 variantLetter: measurement.variant_letter || '',
-                customLabel: measurement.custom_label || '',
+                customLabel: restoreCustomLabel(measurement.custom_label),
                 glassType: measurement.glass_type || '',
                 toleranceMm:
                   Number(measurement.tolerance_mm) || loadedTolerance,
@@ -771,13 +779,7 @@ function Measurements({
   }
 
   const sortRows = () => {
-    setRows((currentRows) =>
-      sortRowsByModelType(currentRows).map((row) => ({
-        ...row,
-        variantLetter: '',
-        customLabel: '',
-      }))
-    )
+    setRows((currentRows) => sortRowsByModelType(currentRows))
   }
 
   const reletterGroupFromBase = (list: MeasurementRow[], baseIdx: number) => {
@@ -1025,7 +1027,7 @@ function Measurements({
             input_unit: orderData.fromUnit,
             model_id: row.modelId || null,
             variant_letter: row.variantLetter || '',
-            custom_label: row.customLabel?.trim() || null,
+            custom_label: serializeCustomLabel(row.customLabel),
             glass_type: row.glassType || null,
             tolerance_mm: row.toleranceMm,
             apply_tolerance: row.applyTolerance,
@@ -1173,7 +1175,7 @@ function Measurements({
       }
 
       if (saveOrdersToStorage([...savedOrders, orderToSave])) {
-        if (Object.keys(customFormulas).length > 0) {
+        if (formulaSource === 'project' && Object.keys(customFormulas).length > 0) {
           await saveCustomerOrProjectFormulasToServer(
             syncResult.customerId,
             orderToSave.id,
@@ -1281,9 +1283,13 @@ function Measurements({
     setCurrentOrderId(null)
     if (selectedCustomer?.id) {
       setLoadedCustomerId(selectedCustomer.id)
-      void fetchCustomerOrProjectFormulas(selectedCustomer.id, null).then(
-        setCustomFormulas
-      )
+      void fetchCustomerOrProjectFormulaSettings(
+        selectedCustomer.id,
+        null
+      ).then((result) => {
+        setCustomFormulas(result.formulas)
+        setFormulaSource(result.source)
+      })
     } else {
       setLoadedCustomerId(null)
       clearDraftFormulas()

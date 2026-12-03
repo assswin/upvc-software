@@ -79,14 +79,20 @@ def get_formula_settings(
     shop: Shop = Depends(get_current_shop),
 ):
     if customer_id is None and project_id is None:
-        # New/unassigned customers always start at workshop default formulas
-        return {"formulas": {}}
+        record = db.scalar(
+            select(ShopFormulaSetting).where(ShopFormulaSetting.shop_id == shop.id)
+        )
+        data = _load_settings_dict(record)
+        shop_default = data.get("__shop_default__")
+        if isinstance(shop_default, dict) and shop_default:
+            return {"formulas": shop_default, "source": "shop_default"}
+        return {"formulas": {}, "source": "builtin"}
 
     valid_project_id, resolved_customer_id = _resolve_scope_ids(
         db, shop, customer_id, project_id
     )
     if valid_project_id is None and resolved_customer_id is None:
-        return {"formulas": {}}
+        return {"formulas": {}, "source": "builtin"}
 
     record = db.scalar(
         select(ShopFormulaSetting).where(ShopFormulaSetting.shop_id == shop.id)
@@ -97,15 +103,19 @@ def get_formula_settings(
 
     if valid_project_id is not None and isinstance(projects_map, dict):
         proj_formulas = projects_map.get(str(valid_project_id))
-        if isinstance(proj_formulas, dict):
-            return {"formulas": proj_formulas}
+        if isinstance(proj_formulas, dict) and proj_formulas:
+            return {"formulas": proj_formulas, "source": "project"}
 
     if resolved_customer_id is not None and isinstance(customers_map, dict):
         cust_formulas = customers_map.get(str(resolved_customer_id))
-        if isinstance(cust_formulas, dict):
-            return {"formulas": cust_formulas}
+        if isinstance(cust_formulas, dict) and cust_formulas:
+            return {"formulas": cust_formulas, "source": "customer"}
 
-    return {"formulas": {}}
+    shop_default = data.get("__shop_default__")
+    if isinstance(shop_default, dict) and shop_default:
+        return {"formulas": shop_default, "source": "shop_default"}
+
+    return {"formulas": {}, "source": "builtin"}
 
 
 @router.put("/formulas")
@@ -115,7 +125,26 @@ def save_formula_settings(
     shop: Shop = Depends(get_current_shop),
 ):
     if payload.customer_id is None and payload.project_id is None:
-        return {"formulas": payload.formulas}
+        record = db.scalar(
+            select(ShopFormulaSetting).where(ShopFormulaSetting.shop_id == shop.id)
+        )
+        data = _load_settings_dict(record)
+        if payload.formulas:
+            data["__shop_default__"] = payload.formulas
+        else:
+            data.pop("__shop_default__", None)
+        serialized = json.dumps(data)
+
+        if record is None:
+            record = ShopFormulaSetting(
+                shop_id=shop.id,
+                formulas_json=serialized,
+            )
+            db.add(record)
+        else:
+            record.formulas_json = serialized
+        db.commit()
+        return {"formulas": payload.formulas, "source": "shop_default"}
 
     valid_project_id, resolved_customer_id = _resolve_scope_ids(
         db, shop, payload.customer_id, payload.project_id
@@ -142,8 +171,7 @@ def save_formula_settings(
             projects_map[proj_key] = payload.formulas
         else:
             projects_map.pop(proj_key, None)
-
-    if resolved_customer_id is not None:
+    elif resolved_customer_id is not None:
         cust_key = str(resolved_customer_id)
         if payload.formulas:
             customers_map[cust_key] = payload.formulas

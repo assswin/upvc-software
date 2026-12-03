@@ -3,6 +3,8 @@ import { jsPDF } from 'jspdf';
 import type { CalculationResult } from '../types/cad';
 import { WINDOW_MODELS, type WindowModelId } from '../utils/slidingCalculations';
 import { getModelColor } from '../utils/modelColors';
+import { formatOriginalDimensions } from '../utils/measurementFormatting';
+import { addPdfText, serializeSvgForPdf } from '../utils/tamilPdfText';
 import {
   Sun,
   Moon,
@@ -51,6 +53,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
   const [cadTheme, setCadTheme] = useState<CadTheme>('white');
   const [viewMode, setViewMode] = useState<CadViewSelection>('single');
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const [pdfExportError, setPdfExportError] = useState('');
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -68,6 +71,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
   }
 
   const currentResult = results[selectedIndex] || results[0];
+  const currentOriginalDimensions = formatOriginalDimensions(currentResult.input);
   const modelId = (currentResult.input?.modelId || '58-2') as WindowModelId;
   const modelDef = WINDOW_MODELS.find((m) => m.id === modelId) || WINDOW_MODELS[0];
   const activeColor = getModelColor(modelId, currentResult.input?.identificationColor);
@@ -122,6 +126,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
   // Export 2D CAD Blueprint PDF
   const handleExportCADPDF = async () => {
     setIsExportingPDF(true);
+    setPdfExportError('');
     try {
       const doc = new jsPDF({
         orientation: 'landscape',
@@ -137,6 +142,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
         const r = exportList[i];
         const label = r.input?.windowLabel || `W${i + 1}`;
         const mDef = WINDOW_MODELS.find((m) => m.id === r.input?.modelId) || WINDOW_MODELS[0];
+        const originalDimensions = formatOriginalDimensions(r.input);
 
         // Background
         doc.setFillColor(isWhite ? 255 : 11, isWhite ? 255 : 19, isWhite ? 255 : 41);
@@ -160,55 +166,72 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(8);
           doc.setTextColor(255, 255, 255);
-          doc.text(customerSerial, 269, 13, { align: 'center' });
+          await addPdfText(doc, customerSerial, 269, 13, {
+            align: 'center',
+            maxHeightMm: 6.5,
+            maxLines: 1,
+            maxWidthMm: 26,
+            minFontSizePt: 5.5,
+          });
         }
 
         // Subheader Info
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8.5);
         doc.setTextColor(isWhite ? 37 : 56, isWhite ? 99 : 189, isWhite ? 235 : 248);
-        const subText = `${label} • ${mDef.name}  [${r.convertedHeightMM} × ${r.convertedWidthMM} mm / ${r.input.heightInch}" H × ${r.input.widthInch}" W]`;
-        doc.text(subText, 12, 18);
+        const subText = `${label} • ${mDef.name}  [${r.convertedHeightMM} × ${r.convertedWidthMM} mm / ${originalDimensions.height} H × ${originalDimensions.width} W]`;
+        await addPdfText(doc, subText, 12, 18, {
+          align: 'left',
+          maxLines: 1,
+          maxWidthMm: 273,
+          minFontSizePt: 7,
+        });
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.5);
         doc.setTextColor(isWhite ? 71 : 148, isWhite ? 85 : 163, isWhite ? 105 : 184);
         const metaText = `Customer: ${customerName || 'General Order'}${projectName ? ` | Project: ${projectName}` : ''} | Scale: Proportional (NTS) | Date: ${new Date().toLocaleDateString('en-GB')}`;
-        doc.text(metaText, 12, 23);
+        await addPdfText(doc, metaText, 12, 23, {
+          align: 'left',
+          maxLines: 1,
+          maxWidthMm: 273,
+          minFontSizePt: 6,
+        });
 
         // If current SVG is available, render via canvas to image
         if (svgRef.current && (viewMode === 'single' || i === selectedIndex)) {
-          try {
-            const svgData = new XMLSerializer().serializeToString(svgRef.current);
-            const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
-            const blobURL = URL.createObjectURL(blob);
-            const img = new Image();
+          const svgData = await serializeSvgForPdf(svgRef.current);
+          const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+          const blobURL = URL.createObjectURL(blob);
+          const img = new Image();
 
-            await new Promise<void>((resolve, reject) => {
-              img.onload = () => {
+          await new Promise<void>((resolve, reject) => {
+            const releaseBlobUrl = () => URL.revokeObjectURL(blobURL);
+            img.onload = () => {
+              try {
                 const canvas = document.createElement('canvas');
                 canvas.width = 2400;
                 canvas.height = 1600;
                 const ctx = canvas.getContext('2d');
-                if (ctx) {
-                  ctx.fillStyle = isWhite ? '#ffffff' : '#0b1329';
-                  ctx.fillRect(0, 0, canvas.width, canvas.height);
-                  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                  const imgData = canvas.toDataURL('image/jpeg', 0.95);
-                  doc.addImage(imgData, 'JPEG', 8, 26, 281, 172);
-                }
-                URL.revokeObjectURL(blobURL);
+                if (!ctx) throw new Error('Unable to create the CAD PDF canvas')
+                ctx.fillStyle = isWhite ? '#ffffff' : '#0b1329';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                const imgData = canvas.toDataURL('image/jpeg', 0.95);
+                doc.addImage(imgData, 'JPEG', 8, 26, 281, 172);
+                releaseBlobUrl();
                 resolve();
-              };
-              img.onerror = () => {
-                URL.revokeObjectURL(blobURL);
-                reject();
-              };
-              img.src = blobURL;
-            });
-          } catch (e) {
-            console.error('Failed to capture SVG canvas for PDF:', e);
-          }
+              } catch (error) {
+                releaseBlobUrl();
+                reject(error);
+              }
+            };
+            img.onerror = () => {
+              releaseBlobUrl();
+              reject(new Error('Unable to render the CAD SVG in the PDF'))
+            };
+            img.src = blobURL;
+          });
         }
       }
 
@@ -219,6 +242,9 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
       doc.save(fileName);
     } catch (err) {
       console.error('Failed to generate 2D CAD PDF:', err);
+      setPdfExportError(
+        err instanceof Error ? err.message : 'Unable to generate the CAD PDF.'
+      );
     } finally {
       setIsExportingPDF(false);
     }
@@ -229,6 +255,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
    */
   const renderArchitecturalSheet = (result: CalculationResult, uniquePrefix: string) => {
     const input = result.input;
+    const originalDimensions = formatOriginalDimensions(input);
     const resModelId = (input.modelId || '58-2') as WindowModelId;
     const resModelDef = WINDOW_MODELS.find((m) => m.id === resModelId) || WINDOW_MODELS[0];
     const category = resModelDef.category;
@@ -432,7 +459,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
               fontSize="9.5"
               fontWeight="bold"
             >
-              {`${input.windowLabel || 'Window'} • ${resModelDef.name}  [${result.convertedHeightMM} × ${result.convertedWidthMM} mm / ${input.heightInch}" H × ${input.widthInch}" W]`}
+              {`${input.windowLabel || 'Window'} • ${resModelDef.name}  [${result.convertedHeightMM} × ${result.convertedWidthMM} mm / ${originalDimensions.height} H × ${originalDimensions.width} W]`}
             </text>
 
             {/* Top-Right Info: Profile & Cuts Summary */}
@@ -531,7 +558,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
                 fontFamily="monospace"
                 textAnchor="middle"
               >
-                {`W: ${outerW} mm (${input.widthInch}")`}
+                {`W: ${outerW} mm (${originalDimensions.width})`}
               </text>
             </g>
 
@@ -585,7 +612,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
                   fontFamily="monospace"
                   textAnchor="middle"
                 >
-                  {`H: ${outerH} mm (${input.heightInch}")`}
+                  {`H: ${outerH} mm (${originalDimensions.height})`}
                 </text>
               </g>
             </g>
@@ -1299,6 +1326,14 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
             <FileText className="w-3.5 h-3.5" />
             <span>{isExportingPDF ? t('தயாராகிறது...', 'Generating PDF...') : t('CAD PDF ஏற்றுமதி', 'Export CAD PDF')}</span>
           </button>
+          {pdfExportError && (
+            <span
+              role="alert"
+              style={{ color: '#fca5a5', fontSize: '11px', maxWidth: '260px' }}
+            >
+              {pdfExportError}
+            </span>
+          )}
         </div>
       </div>
 
@@ -1342,7 +1377,7 @@ export const WindowVisualizer2D: React.FC<WindowVisualizer2DProps> = ({
               {modelDef.name}
             </span>
             <span className="visualizer-dim-tag">
-              {`${currentResult.input.windowLabel || `W${selectedIndex + 1}`} • ${currentResult.convertedHeightMM} × ${currentResult.convertedWidthMM} mm (${currentResult.input.heightInch}" H × ${currentResult.input.widthInch}" W)`}
+              {`${currentResult.input.windowLabel || `W${selectedIndex + 1}`} • ${currentResult.convertedHeightMM} × ${currentResult.convertedWidthMM} mm (${currentOriginalDimensions.height} H × ${currentOriginalDimensions.width} W)`}
             </span>
           </div>
 

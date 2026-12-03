@@ -16,6 +16,18 @@ export type WindowIdentityRow = {
 
 export type WindowInputUnit = 'in' | 'cm' | 'mm'
 
+export function serializeCustomLabel(
+  customLabel: string | null | undefined
+): string | null {
+  return customLabel?.trim() || null
+}
+
+export function restoreCustomLabel(
+  customLabel: string | null | undefined
+): string {
+  return customLabel || ''
+}
+
 export function resolveWindowLabels(
   rows: WindowIdentityRow[],
   fromUnit?: WindowInputUnit,

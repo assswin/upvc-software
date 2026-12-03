@@ -20,12 +20,15 @@ import {
   type CustomDeductionOverrides,
   type WindowModelId
 } from './slidingCalculations';
+import type { MeasurementInputUnit } from './measurementFormatting';
 
 export function convertMeasurementsToCalculationResults(
   rows: MeasurementRow[],
   windowLabels: string[],
   customFormulas: Record<string, CustomDeductionOverrides> = {},
-  fromUnit: 'in' | 'cm' | 'mm' = 'in'
+  fromUnit:
+    | MeasurementInputUnit
+    | ((row: MeasurementRow, index: number) => MeasurementInputUnit) = 'in'
 ): CalculationResult[] {
   if (!rows || !Array.isArray(rows)) return [];
 
@@ -43,7 +46,9 @@ export function convertMeasurementsToCalculationResults(
 
     const label = windowLabels[idx] || `W${idx + 1}`;
     const modelOverrides = customFormulas[rawModel];
-    const calcUnit = fromUnit === 'in' ? 'inches' : fromUnit === 'cm' ? 'cm' : 'mm';
+    const rowUnit = typeof fromUnit === 'function' ? fromUnit(row, idx) : fromUnit;
+    const calcUnit =
+      rowUnit === 'in' ? 'inches' : rowUnit === 'cm' ? 'cm' : 'mm';
     const calc = calculateSlidingWindow({
       modelId: rawModel as WindowModelId,
       height: hNum,
@@ -57,9 +62,13 @@ export function convertMeasurementsToCalculationResults(
     });
 
       const modelDef = WINDOW_MODELS.find((m) => m.id === rawModel) || WINDOW_MODELS[0];
-      const unit: UnitType = fromUnit === 'in' ? 'inch' : fromUnit === 'cm' ? 'cm' : 'mm';
-      const widthInch = fromUnit === 'in' ? wNum : wNum / 25.4;
-      const heightInch = fromUnit === 'in' ? hNum : hNum / 25.4;
+      const unit: UnitType =
+        rowUnit === 'in' ? 'inch' : rowUnit === 'cm' ? 'cm' : 'mm';
+      const inchConversionFactor = rowUnit === 'cm' ? 2.54 : 25.4;
+      const widthInch =
+        rowUnit === 'in' ? wNum : wNum / inchConversionFactor;
+      const heightInch =
+        rowUnit === 'in' ? hNum : hNum / inchConversionFactor;
 
       let windowType: WindowType = 'sliding';
       let frameType: FrameType = '2-track';
@@ -131,10 +140,10 @@ export function convertMeasurementsToCalculationResults(
     const input: WindowInput = {
       widthInch: Number(widthInch.toFixed(6)),
       heightInch: Number(heightInch.toFixed(6)),
-      widthCm: fromUnit === 'cm' ? wNum : undefined,
-      heightCm: fromUnit === 'cm' ? hNum : undefined,
-      widthMM: fromUnit === 'mm' ? wNum : undefined,
-      heightMM: fromUnit === 'mm' ? hNum : undefined,
+      widthCm: rowUnit === 'cm' ? wNum : undefined,
+      heightCm: rowUnit === 'cm' ? hNum : undefined,
+      widthMM: rowUnit === 'mm' ? wNum : undefined,
+      heightMM: rowUnit === 'mm' ? hNum : undefined,
       frameType,
       windowType,
       casementSubtype,

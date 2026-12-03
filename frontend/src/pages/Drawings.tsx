@@ -17,6 +17,7 @@ import type { CalculationResult } from '../types/cad'
 import type { Customer } from './Customers'
 import type { MeasurementRow } from './Measurements'
 import { convertMeasurementsToCalculationResults } from '../utils/cadBridge'
+import { resolveMeasurementInputUnit } from '../utils/measurementFormatting'
 import { convertToMm, WINDOW_MODELS } from '../utils/slidingCalculations'
 import { resolveWindowLabels } from '../utils/windowIdentity'
 import {
@@ -50,6 +51,7 @@ interface BackendMeasurement {
   row_order: number
   height?: number | string | null
   width?: number | string | null
+  input_unit?: 'in' | 'cm' | 'mm' | null
   model_id?: string | null
   variant_letter?: string | null
   custom_label?: string | null
@@ -333,6 +335,9 @@ export default function Drawings({
 
         for (const { project, measurements, projectFormulas } of projectMeasurements) {
           const unit = project.input_unit || 'in'
+          const measurementUnits = measurements.map((measurement) =>
+            resolveMeasurementInputUnit(measurement.input_unit, unit),
+          )
           const rows = measurements.map((measurement, index) =>
             mapMeasurementToRow(measurement, project, index),
           )
@@ -341,7 +346,7 @@ export default function Drawings({
             rows,
             labels.map((item) => item.label),
             projectFormulas,
-            unit,
+            (_row, index) => measurementUnits[index] || unit,
           )
 
           for (const result of results) {
@@ -400,7 +405,7 @@ export default function Drawings({
     isTamil,
   })
 
-  const downloadPdf = (
+  const downloadPdf = async (
     type: ExportType,
     results: CalculationResult[],
     project?: BackendProject,
@@ -412,8 +417,8 @@ export default function Drawings({
     try {
       const doc =
         type === 'workshop'
-          ? generateWorkshopOrderPDF(results, getPdfOptions(project))
-          : generateGlassFactoryOrderPDF(results, getPdfOptions(project))
+          ? await generateWorkshopOrderPDF(results, getPdfOptions(project))
+          : await generateGlassFactoryOrderPDF(results, getPdfOptions(project))
       const customerSlug = selectedCustomer.name
         .trim()
         .replace(/[^a-z0-9]+/gi, '_')
@@ -619,7 +624,10 @@ export default function Drawings({
                       const model = WINDOW_MODELS.find(
                         (item) => item.id === record.result.input.modelId,
                       )
-                      const unit = record.project.input_unit || 'in'
+                      const unit = resolveMeasurementInputUnit(
+                        record.measurement.input_unit,
+                        record.project.input_unit,
+                      )
                       const unitForConversion =
                         unit === 'in' ? 'inches' : unit
                       const height = Number(record.measurement.height)
