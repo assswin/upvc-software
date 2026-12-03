@@ -6,7 +6,13 @@ import {
   WINDOW_MODELS,
   type WindowModelId,
 } from './slidingCalculations';
+import {
+  formatOriginalDimensions,
+  getMeasurementUnitHeader,
+} from './measurementFormatting';
+import { addPdfText, containsTamilText } from './tamilPdfText';
 import { getModelColor, hexToRgb, darkenRgb } from './modelColors';
+export { formatInchesAsFraction } from './measurementFormatting';
 
 export interface PDFExportOptions {
   customerName?: string;
@@ -82,35 +88,18 @@ function cleanAscii(str: string | number | undefined | null): string {
     .trim();
 }
 
-export function formatInchesAsFraction(value: number): string {
-  const sign = value < 0 ? '-' : '';
-  let whole = Math.floor(Math.abs(value));
-  let numerator = Math.round((Math.abs(value) - whole) * 120);
-
-  if (numerator === 120) {
-    whole += 1;
-    numerator = 0;
-  }
-
-  if (numerator === 0) return `${sign}${whole}`;
-
-  let gcdA = numerator;
-  let gcdB = 120;
-  while (gcdB !== 0) {
-    const remainder = gcdA % gcdB;
-    gcdA = gcdB;
-    gcdB = remainder;
-  }
-
-  return `${sign}${whole ? `${whole} ` : ''}${numerator / gcdA}/${120 / gcdA}`;
+function cleanPdfText(str: string | number | undefined | null): string {
+  if (str === undefined || str === null) return '';
+  const value = String(str).trim();
+  return containsTamilText(value) ? value : cleanAscii(value);
 }
 
-const INK_DEEP = [15, 23, 42];
-const INK_SECONDARY = [71, 85, 105];
-const INK_HEADER_BG = [241, 245, 249];
-const INK_ACCENT = [29, 78, 216];
-const INK_GREEN = [4, 120, 87];
-const INK_SKY = [2, 132, 199];
+const INK_DEEP = [15, 23, 42] as const;
+const INK_SECONDARY = [71, 85, 105] as const;
+const INK_HEADER_BG = [241, 245, 249] as const;
+const INK_ACCENT = [29, 78, 216] as const;
+const INK_GREEN = [4, 120, 87] as const;
+const INK_SKY = [2, 132, 199] as const;
 
 function getModelDefinition(item: CalculationResult) {
   return (
@@ -137,10 +126,10 @@ function hasMullionOutput(item: CalculationResult): boolean {
   return mullionLength !== undefined && mullionLength > 0;
 }
 
-export function generateWorkshopOrderPDF(
+export async function generateWorkshopOrderPDF(
   results: CalculationResult[],
   options: PDFExportOptions = {}
-): jsPDF {
+): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
@@ -148,11 +137,11 @@ export function generateWorkshopOrderPDF(
     compress: true,
   });
 
-  const shopName = cleanAscii(options.shopName || 'LS INTERIORS');
-  const customer = cleanAscii(options.customerName || '');
-  const phone = cleanAscii(options.customerPhone || '');
-  const customerSerial = cleanAscii(options.customerSerial || '');
-  const dateStr = cleanAscii(options.date || new Date().toLocaleDateString('en-GB'));
+  const shopName = cleanPdfText(options.shopName || 'LS INTERIORS');
+  const customer = cleanPdfText(options.customerName || '');
+  const phone = cleanPdfText(options.customerPhone || '');
+  const customerSerial = cleanPdfText(options.customerSerial || '');
+  const dateStr = cleanPdfText(options.date || new Date().toLocaleDateString('en-GB'));
   const sortedResults = [...results].sort((a, b) => {
     const aModelName =
       getModelDefinition(a)?.name || a.input.modelId || '';
@@ -170,12 +159,20 @@ export function generateWorkshopOrderPDF(
   // window in this order requires that component.
   const showMeshColumn = sortedResults.some(hasMeshOutput);
   const showMullionColumns = sortedResults.some(hasMullionOutput);
+  const originalDimensionUnitHeader = getMeasurementUnitHeader(
+    sortedResults.map((item) => item.input)
+  );
 
   // The widths are scaled proportionally to keep the table exactly
   // within the available A4 landscape width.
   const baseColumns: WorkshopColumn[] = [
     { key: 'sNo', header: 'Si.No.', width: 12 },
-    { key: 'siteDim', header: 'Height x Width', subHeader: 'Inches', width: 21 },
+    {
+      key: 'siteDim',
+      header: 'Height x Width',
+      subHeader: originalDimensionUnitHeader,
+      width: 32,
+    },
     { key: 'outerFrameH', header: 'H', width: 13, group: 'Outer Frame (mm)' },
     { key: 'outerFrameW', header: 'W', width: 13, group: 'Outer Frame (mm)' },
     { key: 'type', header: 'Model Type', width: 26.5 },
@@ -264,36 +261,56 @@ export function generateWorkshopOrderPDF(
     doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
     doc.setFontSize(9.5);
-    doc.text(
-      doc.splitTextToSize(`Customer Name : ${customer}`, 72).slice(0, 2),
+    const customerNameText = `Customer Name : ${customer}`;
+    const customerPhoneText = `Customer Phone : ${phone}`;
+    await addPdfText(
+      doc,
+      containsTamilText(customerNameText)
+        ? customerNameText
+        : doc.splitTextToSize(customerNameText, 72).slice(0, 2),
       MARGIN_LEFT,
-      8
+      8,
+      { align: 'left', maxWidthMm: 72, maxLines: 2, maxHeightMm: 8 }
     );
-    doc.text(
-      doc.splitTextToSize(`Customer Phone : ${phone}`, 72).slice(0, 2),
+    await addPdfText(
+      doc,
+      containsTamilText(customerPhoneText)
+        ? customerPhoneText
+        : doc.splitTextToSize(customerPhoneText, 72).slice(0, 2),
       MARGIN_LEFT,
-      17
+      17,
+      { align: 'left', maxWidthMm: 72, maxLines: 2, maxHeightMm: 8 }
     );
     doc.setFontSize(13);
     doc.setTextColor(INK_ACCENT[0], INK_ACCENT[1], INK_ACCENT[2]);
-    doc.text(shopName, MARGIN_LEFT + TABLE_WIDTH / 2, 14, {
+    await addPdfText(doc, shopName, MARGIN_LEFT + TABLE_WIDTH / 2, 14, {
       align: 'center',
+      maxWidthMm: 150,
+      maxLines: 1,
+      minFontSizePt: 9,
     });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
 
-    doc.text(
+    await addPdfText(
+      doc,
       `Customer Serial No: ${customerSerial || '—'}`,
       MARGIN_LEFT + TABLE_WIDTH,
       8,
       {
         align: 'right',
+        maxWidthMm: 72,
+        maxLines: 1,
+        minFontSizePt: 6.5,
       }
     );
-    doc.text(`Date : ${dateStr}`, MARGIN_LEFT + TABLE_WIDTH, 13, {
+    await addPdfText(doc, `Date : ${dateStr}`, MARGIN_LEFT + TABLE_WIDTH, 13, {
       align: 'right',
+      maxWidthMm: 72,
+      maxLines: 1,
+      minFontSizePt: 6.5,
     });
     doc.text(
       `Total Windows: ${sortedResults.length}`,
@@ -507,13 +524,13 @@ export function generateWorkshopOrderPDF(
         const centerY = rowY + rowHeight / 2;
         const modelDef = getModelDefinition(item);
 
-        const cellText = (
+        const cellText = async (
           key: WorkshopColumnKey,
           value: string,
           minimumFontSize = 8,
           bold = false,
-          color = INK_DEEP
-        ) => {
+          color: readonly [number, number, number] = INK_DEEP
+        ): Promise<void> => {
           const column = columns.find((entry) => entry.key === key);
           if (!column) return;
 
@@ -523,6 +540,28 @@ export function generateWorkshopOrderPDF(
           doc.setTextColor(color[0], color[1], color[2]);
 
           if (value) {
+            if (containsTamilText(value)) {
+              await addPdfText(
+                doc,
+                value,
+                x + column.width / 2,
+                centerY + 1,
+                {
+                  align: 'center',
+                  color,
+                  fontSizePt: 12,
+                  fontWeight: bold ? 'bold' : 'normal',
+                  lineHeightFactor: 1.3,
+                  maxHeightMm: rowHeight - 1,
+                  maxLines: 4,
+                  maxWidthMm: column.width - 2,
+                  minFontSizePt: Math.min(minimumFontSize, 5),
+                  verticalAlign: 'middle',
+                }
+              );
+              return;
+            }
+
             let fontSize = 12;
             let wrapped: string[] = [];
 
@@ -543,56 +582,53 @@ export function generateWorkshopOrderPDF(
             const startY =
               centerY - ((lines.length - 1) * lineHeight) / 2 + 1;
 
-            doc.text(lines, x + column.width / 2, startY, {
-              align: 'center',
-              lineHeightFactor: 1,
-            });
+            await addPdfText(
+              doc,
+              lines,
+              x + column.width / 2,
+              startY,
+              { align: 'center', lineHeightFactor: 1 }
+            );
           }
         };
 
         const label =
-          cleanAscii(item.input.windowLabel || `W${startIdx + rowIndex + 1}`);
+          cleanPdfText(item.input.windowLabel || `W${startIdx + rowIndex + 1}`);
 
-        const heightInches = formatInchesAsFraction(
-          item.input.heightInch ||
-          item.convertedHeightMM / 25.4
-        );
-
-        const widthInches = formatInchesAsFraction(
-          item.input.widthInch ||
-          item.convertedWidthMM / 25.4
-        );
+        const originalDimensions = formatOriginalDimensions(item.input);
 
         const modelType = cleanAscii(modelDef?.shortCode || item.input.modelId || '');
         const material = cleanAscii(
           modelDef?.material || `${item.frame.profileDepthMM} mm`
         );
 
-        cellText('sNo', label, 8.5, true, INK_ACCENT);
-        cellText('windowSerial', label, 8.5, true, INK_ACCENT);
+        await cellText('sNo', label, 8.5, true, INK_ACCENT);
+        await cellText('windowSerial', label, 8.5, true, INK_ACCENT);
 
-        cellText(
+        await cellText(
           'siteDim',
-          `${heightInches}" x ${widthInches}"`,
+          [originalDimensions.height, originalDimensions.width]
+            .filter(Boolean)
+            .join(' x '),
           8
         );
 
-        cellText(
+        await cellText(
           'outerFrameH',
           String(item.convertedHeightMM),
           8.5,
           true
         );
 
-        cellText(
+        await cellText(
           'outerFrameW',
           String(item.convertedWidthMM),
           8.5,
           true
         );
 
-        cellText('type', modelType, 8, true);
-        cellText('material', material, 8);
+        await cellText('type', modelType, 8, true);
+        await cellText('material', material, 8);
 
         // Sash cut measurements and piece counts.
         const sashHeight =
@@ -617,10 +653,10 @@ export function generateWorkshopOrderPDF(
               )
             : '';
 
-        cellText('sashH', sashHeight, 8.5, true, INK_GREEN);
-        cellText('sashW', sashWidth, 8.5, true, INK_GREEN);
-        cellText('sashHPcs', sashHeightPieces, 8);
-        cellText('sashWPcs', sashWidthPieces, 8);
+        await cellText('sashH', sashHeight, 8.5, true, INK_GREEN);
+        await cellText('sashW', sashWidth, 8.5, true, INK_GREEN);
+        await cellText('sashHPcs', sashHeightPieces, 8);
+        await cellText('sashWPcs', sashWidthPieces, 8);
 
         // Mullion: only Open Double and Open Triple use this column.
         if (showMullionColumns && hasMullionOutput(item)) {
@@ -630,7 +666,7 @@ export function generateWorkshopOrderPDF(
           const mullionPieces = item.mullionPieces ??
             (item.input.modelId === 'open-triple' ? 2 : 1);
 
-          cellText(
+          await cellText(
             'mullionH',
             mullionLength && mullionLength > 0
               ? String(mullionLength)
@@ -640,7 +676,7 @@ export function generateWorkshopOrderPDF(
             INK_GREEN
           );
 
-          cellText(
+          await cellText(
             'mullionQty',
             mullionLength && mullionLength > 0
               ? String(mullionPieces)
@@ -650,7 +686,7 @@ export function generateWorkshopOrderPDF(
         }
 
         // Interlock.
-        cellText(
+        await cellText(
           'interlock',
           item.interlockMM ? String(item.interlockMM) : '',
           8
@@ -663,7 +699,7 @@ export function generateWorkshopOrderPDF(
           item.mirror.heightMM > 0 &&
           item.mirror.widthMM > 0;
 
-        cellText(
+        await cellText(
           'glassH',
           hasGlass ? String(item.mirror.heightMM) : '',
           8.5,
@@ -671,7 +707,7 @@ export function generateWorkshopOrderPDF(
           INK_SKY
         );
 
-        cellText(
+        await cellText(
           'glassW',
           hasGlass ? String(item.mirror.widthMM) : '',
           8.5,
@@ -679,15 +715,15 @@ export function generateWorkshopOrderPDF(
           INK_SKY
         );
 
-        cellText(
+        await cellText(
           'glassQty',
           hasGlass ? String(item.mirror.count) : '',
           8
         );
 
-        cellText(
+        await cellText(
           'glassType',
-          cleanAscii(item.input.glassType || ''),
+          cleanPdfText(item.input.glassType || ''),
           8
         );
 
@@ -700,7 +736,7 @@ export function generateWorkshopOrderPDF(
           );
 
           if (meshPanel) {
-            cellText(
+            await cellText(
               'meshH',
               String(meshPanel.heightMM),
               8.5,
@@ -708,7 +744,7 @@ export function generateWorkshopOrderPDF(
               INK_GREEN
             );
 
-            cellText(
+            await cellText(
               'meshW',
               String(meshPanel.widthMM),
               8.5,
@@ -749,10 +785,12 @@ export function generateWorkshopOrderPDF(
       INK_SECONDARY[2]
     );
 
-    doc.text(
+    await addPdfText(
+      doc,
       `${shopName} WORKSHOP ORDER SHEET`,
       MARGIN_LEFT,
-      A4_LANDSCAPE_H - 7
+      A4_LANDSCAPE_H - 7,
+      { align: 'left', maxWidthMm: 100, maxLines: 1, minFontSizePt: 6 }
     );
 
     doc.setFont('helvetica', 'bold');
@@ -777,10 +815,10 @@ export function generateWorkshopOrderPDF(
  * Dedicated Glass Factory Cutting Order Sheet (A4 Portrait Vector PDF).
  * Existing glass-vendor calculations and layout are retained.
  */
-export function generateGlassFactoryOrderPDF(
+export async function generateGlassFactoryOrderPDF(
   results: CalculationResult[],
   options: PDFExportOptions = {}
-): jsPDF {
+): Promise<jsPDF> {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -788,12 +826,12 @@ export function generateGlassFactoryOrderPDF(
     compress: true,
   });
 
-  const shopName = cleanAscii(options.shopName || 'LS INTERIORS');
-  const customer = cleanAscii(options.customerName || 'Glass Order');
-  const phone = cleanAscii(options.customerPhone || '');
-  const project = cleanAscii(options.projectName || '');
-  const projectSerial = cleanAscii(options.projectSerial || '');
-  const dateStr = cleanAscii(options.date || new Date().toLocaleDateString('en-GB'));
+  const shopName = cleanPdfText(options.shopName || 'LS INTERIORS');
+  const customer = cleanPdfText(options.customerName || 'Glass Order');
+  const phone = cleanPdfText(options.customerPhone || '');
+  const project = cleanPdfText(options.projectName || '');
+  const projectSerial = cleanPdfText(options.projectSerial || '');
+  const dateStr = cleanPdfText(options.date || new Date().toLocaleDateString('en-GB'));
 
   const glassItems = results.filter(
     (r) => r.mirror && r.mirror.count > 0 && r.mirror.heightMM > 0 && r.mirror.widthMM > 0
@@ -832,7 +870,13 @@ export function generateGlassFactoryOrderPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(16, 120, 80);
-    doc.text(`${shopName} - GLASS FACTORY CUTTING ORDER`, MARGIN_LEFT_PORTRAIT + 3, 13);
+    await addPdfText(
+      doc,
+      `${shopName} - GLASS FACTORY CUTTING ORDER`,
+      MARGIN_LEFT_PORTRAIT + 3,
+      13,
+      { align: 'left', maxWidthMm: TABLE_WIDTH_PORTRAIT - 6, maxLines: 1, minFontSizePt: 8 }
+    );
 
     if (projectSerial) {
       doc.setFillColor(16, 120, 80);
@@ -849,11 +893,18 @@ export function generateGlassFactoryOrderPDF(
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(255, 255, 255);
-      doc.text(
+      await addPdfText(
+        doc,
         projectSerial,
         MARGIN_LEFT_PORTRAIT + TABLE_WIDTH_PORTRAIT - 16.5,
         12.9,
-        { align: 'center' }
+        {
+          align: 'center',
+          maxHeightMm: 6.2,
+          maxLines: 1,
+          maxWidthMm: 25,
+          minFontSizePt: 5.5,
+        }
       );
     }
 
@@ -872,21 +923,30 @@ export function generateGlassFactoryOrderPDF(
 
     const projPart = projectSerial ? `[${projectSerial}] ${project}` : project;
 
-    doc.text(
+    await addPdfText(
+      doc,
       `Customer: ${customer}${projPart ? ` | Project: ${projPart}` : ''}`,
       MARGIN_LEFT_PORTRAIT + 3,
-      22.5
+      22.5,
+      { align: 'left', maxLines: 1, maxWidthMm: TABLE_WIDTH_PORTRAIT - 6, minFontSizePt: 6 }
     );
 
     if (phone) {
-      doc.text(`Phone: ${phone}`, MARGIN_LEFT_PORTRAIT + 3, 26.5);
+      await addPdfText(
+        doc,
+        `Phone: ${phone}`,
+        MARGIN_LEFT_PORTRAIT + 3,
+        26.5,
+        { align: 'left', maxLines: 1, maxWidthMm: 100, minFontSizePt: 6 }
+      );
     }
 
-    doc.text(
+    await addPdfText(
+      doc,
       `Date: ${dateStr}  |  Page ${page + 1} of ${totalPages}`,
       MARGIN_LEFT_PORTRAIT + TABLE_WIDTH_PORTRAIT - 3,
       26.5,
-      { align: 'right' }
+      { align: 'right', maxLines: 1, maxWidthMm: 85, minFontSizePt: 6 }
     );
 
     // Table header
@@ -947,7 +1007,8 @@ export function generateGlassFactoryOrderPDF(
 
       let colX = MARGIN_LEFT_PORTRAIT;
 
-      columns.forEach((col, cIdx) => {
+      for (let cIdx = 0; cIdx < columns.length; cIdx++) {
+        const col = columns[cIdx];
         if (cIdx > 0) {
           doc.setLineWidth(0.3);
           doc.line(colX, rowY, colX, rowY + rowHeight);
@@ -974,11 +1035,17 @@ export function generateGlassFactoryOrderPDF(
               doc.setFont('helvetica', 'bold');
               doc.setFontSize(11);
               doc.setTextColor(INK_ACCENT[0], INK_ACCENT[1], INK_ACCENT[2]);
-              doc.text(
-                item.input.windowLabel || `W${startIdx + r + 1}`,
+              await addPdfText(
+                doc,
+                cleanPdfText(item.input.windowLabel || `W${startIdx + r + 1}`),
                 colX + col.width / 2,
                 centerY + 1,
-                { align: 'center' }
+                {
+                  align: 'center',
+                  maxLines: 1,
+                  maxWidthMm: col.width - 2,
+                  minFontSizePt: 6,
+                }
               );
               break;
 
@@ -1021,8 +1088,30 @@ export function generateGlassFactoryOrderPDF(
             case 6: {
               doc.setFont('helvetica', 'normal');
               doc.setTextColor(INK_DEEP[0], INK_DEEP[1], INK_DEEP[2]);
-              const specification = cleanAscii(item.input.glassType || '');
+              const specification = cleanPdfText(item.input.glassType || '');
               if (specification) {
+                if (containsTamilText(specification)) {
+                  await addPdfText(
+                    doc,
+                    specification,
+                    colX + 2,
+                    centerY,
+                    {
+                      align: 'left',
+                      color: [15, 23, 42],
+                      fontSizePt: 15,
+                      fontWeight: 'normal',
+                      lineHeightFactor: 1,
+                      maxHeightMm: rowHeight - 2,
+                      maxLines: 3,
+                      maxWidthMm: col.width - 4,
+                      minFontSizePt: 8,
+                      verticalAlign: 'middle',
+                    }
+                  );
+                  break;
+                }
+
                 let fontSize = 15;
                 let lines: string[] = [];
 
@@ -1050,10 +1139,13 @@ export function generateGlassFactoryOrderPDF(
                   centerY -
                   (visibleLines.length * lineHeight) / 2 +
                   lineHeight * 0.8;
-                doc.text(visibleLines, colX + 2, startY, {
-                  align: 'left',
-                  lineHeightFactor: 1,
-                });
+                await addPdfText(
+                  doc,
+                  visibleLines,
+                  colX + 2,
+                  startY,
+                  { align: 'left', lineHeightFactor: 1 }
+                );
               }
               break;
             }
@@ -1061,7 +1153,7 @@ export function generateGlassFactoryOrderPDF(
         }
 
         colX += col.width;
-      });
+      }
 
       rowY += rowHeight;
     }

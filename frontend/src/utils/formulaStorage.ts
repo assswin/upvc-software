@@ -1,10 +1,13 @@
-import { apiUrl, authFetch } from './api'
+import {
+  apiUrl,
+  authFetch,
+  getShopDefaultFormulasStorageKey,
+} from './api'
 import type { CustomDeductionOverrides } from './slidingCalculations'
 
 export const DRAFT_FORMULAS_KEY = 'ls-interiors-draft-formulas'
 export const PROJECT_FORMULAS_KEY = 'ls-interiors-project-formulas'
 export const CUSTOMER_FORMULAS_KEY = 'ls-interiors-customer-formulas'
-export const SHOP_DEFAULT_FORMULAS_KEY = 'ls-interiors-shop-default-formulas'
 const LEGACY_FORMULAS_KEY = 'ls-interiors-custom-formulas'
 
 export type FormulasMap = Record<string, CustomDeductionOverrides>
@@ -40,7 +43,9 @@ export function shouldPersistFormulaEdit(
 
 export function loadLocalShopDefaultFormulas(): FormulasMap {
   try {
-    const raw = localStorage.getItem(SHOP_DEFAULT_FORMULAS_KEY)
+    const storageKey = getShopDefaultFormulasStorageKey()
+    if (!storageKey) return {}
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
     return parsed && typeof parsed === 'object' ? (parsed as FormulasMap) : {}
@@ -54,10 +59,12 @@ export function saveLocalShopDefaultFormulas(
   notify = true
 ): void {
   try {
+    const storageKey = getShopDefaultFormulasStorageKey()
+    if (!storageKey) return
     if (Object.keys(formulas).length === 0) {
-      localStorage.removeItem(SHOP_DEFAULT_FORMULAS_KEY)
+      localStorage.removeItem(storageKey)
     } else {
-      localStorage.setItem(SHOP_DEFAULT_FORMULAS_KEY, JSON.stringify(formulas))
+      localStorage.setItem(storageKey, JSON.stringify(formulas))
     }
     if (notify) {
       notifyFormulasUpdated()
@@ -278,7 +285,8 @@ export async function fetchCustomerOrProjectFormulaSettings(
 export async function saveCustomerOrProjectFormulasToServer(
   customerId: string | null | undefined,
   projectId: string | null | undefined,
-  formulas: FormulasMap
+  formulas: FormulasMap,
+  options: { keepalive?: boolean } = {}
 ): Promise<boolean> {
   saveLocalCustomerOrProjectFormulas(customerId, projectId, formulas, true)
 
@@ -291,6 +299,7 @@ export async function saveCustomerOrProjectFormulasToServer(
         project_id: projectId || null,
         formulas,
       }),
+      keepalive: options.keepalive,
     })
     return response.ok
   } catch (e) {

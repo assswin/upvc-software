@@ -1,0 +1,7 @@
+Font: Noto Sans Tamil variable TrueType font
+Source: https://github.com/google/fonts/tree/main/ofl/notosanstamil
+Font file: NotoSansTamil[wdth,wght].ttf
+Metadata: https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstamil/METADATA.pb
+Font metadata source repository commit: 626575fa0c68c81dee17a0342003c08c0ab8375e
+License: SIL Open Font License 1.1; see OFL.txt
+SHA-256: AA3A9B321F4B0BB2C40203FFBDE9AF89713227866E0E13F76E5B9EEEA727CF88

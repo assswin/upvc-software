@@ -1,11 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  clearPasscodeSession,
+  getShopDefaultFormulasStorageKey,
+  setPasscodeSession,
+} from './api'
+import {
   CUSTOMER_FORMULAS_KEY,
   PROJECT_FORMULAS_KEY,
-  SHOP_DEFAULT_FORMULAS_KEY,
+  fetchCustomerOrProjectFormulaSettings,
   loadLocalCustomerOrProjectFormulas,
+  loadLocalShopDefaultFormulas,
   resolveFormulaPriority,
   saveLocalCustomerOrProjectFormulas,
+  saveLocalShopDefaultFormulas,
+  saveCustomerOrProjectFormulasToServer,
   shouldPersistFormulaEdit,
   type FormulasMap,
 } from './formulaStorage'
@@ -42,11 +50,26 @@ const formula = (deduction: number): FormulasMap => ({
   '58-2': { heightDeductionMM: deduction },
 })
 
+function sessionToken(
+  passcodeHash: string,
+  sessionId = 'test-session'
+): string {
+  const payload = btoa(
+    JSON.stringify({ c: passcodeHash, l: 'Test shop', s: sessionId })
+  )
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '')
+  return `${payload}.signature`
+}
+
 beforeEach(() => {
   vi.stubGlobal('localStorage', new MemoryStorage())
+  vi.stubGlobal('sessionStorage', new MemoryStorage())
   vi.stubGlobal('window', {
     dispatchEvent: vi.fn(),
   })
+  setPasscodeSession(sessionToken('a'.repeat(64)), 'Test shop')
 })
 
 describe('formula scope persistence', () => {
@@ -55,7 +78,7 @@ describe('formula scope persistence', () => {
 
     expect(localStorage.getItem(PROJECT_FORMULAS_KEY)).toBeNull()
     expect(localStorage.getItem(CUSTOMER_FORMULAS_KEY)).toBeNull()
-    expect(localStorage.getItem(SHOP_DEFAULT_FORMULAS_KEY)).not.toBeNull()
+    expect(localStorage.getItem(getShopDefaultFormulasStorageKey()!)).not.toBeNull()
   })
 
   it('saves an intentional project edit only under the project key', () => {
@@ -112,5 +135,100 @@ describe('formula scope persistence', () => {
     expect(
       loadLocalCustomerOrProjectFormulas('customer-b', null)
     ).toEqual({})
+  })
+
+  it('isolates shop-default cache entries by authenticated shop identity', () => {
+    setPasscodeSession(sessionToken('a'.repeat(64)), 'Shop A')
+    saveLocalShopDefaultFormulas(formula(100), false)
+    const shopAKey = getShopDefaultFormulasStorageKey()
+
+    setPasscodeSession(sessionToken('b'.repeat(64)), 'Shop B')
+    const shopBKey = getShopDefaultFormulasStorageKey()
+    expect(shopBKey).not.toBe(shopAKey)
+    expect(loadLocalShopDefaultFormulas()).toEqual({})
+
+    saveLocalShopDefaultFormulas(formula(200), false)
+    setPasscodeSession(sessionToken('a'.repeat(64), 'new-session'), 'Shop A')
+    expect(loadLocalShopDefaultFormulas()).toEqual(formula(100))
+  })
+
+  it('removes only the active shop cache on session cleanup', () => {
+    setPasscodeSession(sessionToken('a'.repeat(64)), 'Shop A')
+    saveLocalShopDefaultFormulas(formula(100), false)
+    const shopAKey = getShopDefaultFormulasStorageKey()!
+
+    setPasscodeSession(sessionToken('b'.repeat(64)), 'Shop B')
+    saveLocalShopDefaultFormulas(formula(200), false)
+    const shopBKey = getShopDefaultFormulasStorageKey()!
+
+    localStorage.setItem('ls-interiors-shop-default-formulas', JSON.stringify(formula(999)))
+    localStorage.setItem('ls-interiors-language', 'ta')
+    setPasscodeSession(sessionToken('a'.repeat(64)), 'Shop A')
+    clearPasscodeSession()
+
+    expect(localStorage.getItem(shopAKey)).toBeNull()
+    expect(localStorage.getItem(shopBKey)).not.toBeNull()
+    expect(
+      localStorage.getItem('ls-interiors-shop-default-formulas')
+    ).toBeNull()
+    expect(localStorage.getItem('ls-interiors-language')).toBe('ta')
+  })
+
+  it('does not use another shop cache when formula API requests fail', async () => {
+    setPasscodeSession(sessionToken('a'.repeat(64)), 'Shop A')
+    saveLocalShopDefaultFormulas(formula(100), false)
+    localStorage.setItem(
+      'ls-interiors-shop-default-formulas',
+      JSON.stringify(formula(999))
+    )
+
+    setPasscodeSession(sessionToken('b'.repeat(64)), 'Shop B')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
+    )
+
+    const result = await fetchCustomerOrProjectFormulaSettings()
+    expect(result).toEqual({ formulas: {}, source: 'builtin' })
+  })
+
+  it('does not use another shop cache when the formula request rejects', async () => {
+    setPasscodeSession(sessionToken('a'.repeat(64)), 'Shop A')
+    saveLocalShopDefaultFormulas(formula(100), false)
+
+    setPasscodeSession(sessionToken('b'.repeat(64)), 'Shop B')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('Network unavailable'))
+    )
+
+    const result = await fetchCustomerOrProjectFormulaSettings()
+    expect(result).toEqual({ formulas: {}, source: 'builtin' })
+  })
+
+  it('uses keepalive for formula saves and reports server failures', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(null, { status: 503 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      saveCustomerOrProjectFormulasToServer(null, null, formula(100), {
+        keepalive: true,
+      })
+    ).resolves.toBe(false)
+
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ keepalive: true })
+  })
+
+  it('fails closed without a usable authenticated shop identity', () => {
+    sessionStorage.removeItem('ls_interiors_passcode_token')
+    localStorage.setItem('ls-interiors-shop-default-formulas', JSON.stringify(formula(100)))
+
+    expect(loadLocalShopDefaultFormulas()).toEqual({})
+    saveLocalShopDefaultFormulas(formula(200), false)
+    expect(
+      localStorage.getItem('ls-interiors-shop-default-formulas')
+    ).toEqual(JSON.stringify(formula(100)))
   })
 })
