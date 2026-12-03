@@ -12,9 +12,10 @@ import { resolveWindowLabels } from '../utils/windowIdentity'
 import { apiUrl, authFetch } from '../utils/api'
 import {
   clearDraftFormulas,
-  fetchCustomerOrProjectFormulas,
+  fetchCustomerOrProjectFormulaSettings,
   loadLocalCustomerOrProjectFormulas,
   saveCustomerOrProjectFormulasToServer,
+  type FormulaSource,
 } from '../utils/formulaStorage'
 import {
   calculateSlidingWindow,
@@ -398,6 +399,8 @@ function Measurements({
         initialProjectId ?? null
       )
     )
+  const [formulaSource, setFormulaSource] =
+    useState<FormulaSource>('builtin')
 
   useEffect(() => {
     let cancelled = false
@@ -408,10 +411,11 @@ function Measurements({
       )
     }
 
-    void fetchCustomerOrProjectFormulas(activeCustomerId, activeId).then(
-      (formulas) => {
+    void fetchCustomerOrProjectFormulaSettings(activeCustomerId, activeId).then(
+      (result) => {
         if (!cancelled) {
-          setCustomFormulas(formulas)
+          setCustomFormulas(result.formulas)
+          setFormulaSource(result.source)
         }
       }
     )
@@ -1173,7 +1177,7 @@ function Measurements({
       }
 
       if (saveOrdersToStorage([...savedOrders, orderToSave])) {
-        if (Object.keys(customFormulas).length > 0) {
+        if (formulaSource === 'project' && Object.keys(customFormulas).length > 0) {
           await saveCustomerOrProjectFormulasToServer(
             syncResult.customerId,
             orderToSave.id,
@@ -1281,9 +1285,13 @@ function Measurements({
     setCurrentOrderId(null)
     if (selectedCustomer?.id) {
       setLoadedCustomerId(selectedCustomer.id)
-      void fetchCustomerOrProjectFormulas(selectedCustomer.id, null).then(
-        setCustomFormulas
-      )
+      void fetchCustomerOrProjectFormulaSettings(
+        selectedCustomer.id,
+        null
+      ).then((result) => {
+        setCustomFormulas(result.formulas)
+        setFormulaSource(result.source)
+      })
     } else {
       setLoadedCustomerId(null)
       clearDraftFormulas()

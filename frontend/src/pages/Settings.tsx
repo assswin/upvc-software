@@ -4,11 +4,11 @@ import type { Language } from '../components/Sidebar'
 import type { Customer } from './Customers'
 import { apiUrl, authFetch } from '../utils/api'
 import {
-  clearDraftFormulas,
-  fetchCustomerOrProjectFormulas,
+  fetchCustomerOrProjectFormulaSettings,
   loadLocalCustomerOrProjectFormulas,
   saveCustomerOrProjectFormulasToServer,
   saveLocalCustomerOrProjectFormulas,
+  type FormulaSource,
 } from '../utils/formulaStorage'
 import {
   calculateSlidingWindow,
@@ -449,6 +449,9 @@ export default function Settings({
       selectedProjectId
     )
   )
+  const [formulaDirty, setFormulaDirty] = useState(false)
+  const [formulaSource, setFormulaSource] =
+    useState<FormulaSource>('builtin')
   const [saveStatus, setSaveStatus] = useState<string>('')
   const [isSyncing, setIsSyncing] = useState(false)
   const syncTimerRef = useRef<number | null>(null)
@@ -516,6 +519,7 @@ export default function Settings({
   const persistFormulasLocal = (
     nextFormulas: Record<string, CustomDeductionOverrides>
   ) => {
+    if (!formulaDirty) return
     saveLocalCustomerOrProjectFormulas(
       effectiveCustomerId,
       effectiveProjectId,
@@ -525,16 +529,20 @@ export default function Settings({
 
   useEffect(() => {
     let cancelled = false
-    if (!effectiveCustomerId && !effectiveProjectId) {
-      return
-    }
     const loadFromBackend = async () => {
-      const formulas = await fetchCustomerOrProjectFormulas(
+      const result = await fetchCustomerOrProjectFormulaSettings(
         effectiveCustomerId,
         effectiveProjectId
       )
       if (!cancelled) {
-        setCustomFormulas(formulas)
+        setCustomFormulas(result.formulas)
+        setFormulaSource(result.source)
+        setFormulaDirty(false)
+        if (syncTimerRef.current !== null) {
+          window.clearTimeout(syncTimerRef.current)
+          syncTimerRef.current = null
+        }
+        hasPendingSyncRef.current = false
       }
     }
     void loadFromBackend()
@@ -561,7 +569,6 @@ export default function Settings({
   const scheduleBackendSync = (
     nextFormulas: Record<string, CustomDeductionOverrides>
   ) => {
-    if (!effectiveCustomerId && !effectiveProjectId) return
     hasPendingSyncRef.current = true
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current)
@@ -574,7 +581,7 @@ export default function Settings({
         targetCustomerId,
         targetProjectId,
         nextFormulas
-      )
+      ).then(() => setFormulaDirty(false))
     }, 600)
   }
 
@@ -607,6 +614,14 @@ export default function Settings({
     field: keyof CustomDeductionOverrides,
     value: number | undefined
   ) => {
+    setFormulaDirty(true)
+    setFormulaSource(
+      effectiveProjectId
+        ? 'project'
+        : effectiveCustomerId
+          ? 'customer'
+          : 'shop_default'
+    )
     setCustomFormulas((prev) => {
       const current = prev[selectedModel] || {}
       const updatedOverrides: CustomDeductionOverrides = {
@@ -622,7 +637,6 @@ export default function Settings({
         ...prev,
         [selectedModel]: updatedOverrides,
       }
-      persistFormulasLocal(updatedAll)
       scheduleBackendSync(updatedAll)
       return updatedAll
     })
@@ -633,6 +647,15 @@ export default function Settings({
   }
 
   const saveFormulasNow = async () => {
+    if (!formulaDirty) {
+      setSaveStatus(
+        language === 'en'
+          ? 'No changes to save'
+          : 'சேமிக்க மாற்றங்கள் இல்லை'
+      )
+      setTimeout(() => setSaveStatus(''), 2500)
+      return
+    }
     hasPendingSyncRef.current = false
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current)
@@ -640,14 +663,12 @@ export default function Settings({
     }
     setIsSyncing(true)
     persistFormulasLocal(customFormulas)
-    const hasTargetScope = Boolean(effectiveCustomerId || effectiveProjectId)
-    const ok = hasTargetScope
-      ? await saveCustomerOrProjectFormulasToServer(
-          effectiveCustomerId,
-          effectiveProjectId,
-          customFormulas
-        )
-      : true
+    const ok = await saveCustomerOrProjectFormulasToServer(
+      effectiveCustomerId,
+      effectiveProjectId,
+      customFormulas
+    )
+    setFormulaDirty(false)
     setIsSyncing(false)
     setSaveStatus(
       ok
@@ -660,8 +681,8 @@ export default function Settings({
               ? 'Customer Formula Settings Saved!'
               : 'வாடிக்கையாளர் ஃபார்முலா அமைப்புகள் சேமிக்கப்பட்டன!'
             : language === 'en'
-              ? 'Draft Preview Saved (Select a customer to save to their profile)'
-              : 'தற்காலிக முன்னோட்டம் சேமிக்கப்பட்டது'
+              ? 'Shop-Wide Formula Default Saved!'
+              : 'கடைமுழுவதுமான இயல்புநிலை ஃபார்முலா சேமிக்கப்பட்டது!'
         : language === 'en'
           ? 'Saved locally (server sync failed)'
           : 'உள்ளூரில் சேமிக்கப்பட்டது'
@@ -670,19 +691,43 @@ export default function Settings({
   }
 
   const resetCurrentModel = () => {
-    setCustomFormulas((prev) => {
-      const updated = { ...prev }
-      delete updated[selectedModel]
-      persistFormulasLocal(updated)
-      if (effectiveCustomerId || effectiveProjectId) {
+    if (formulaSource === 'shop_default' && effectiveCustomerId) {
+      setFormulaDirty(false)
+      void saveCustomerOrProjectFormulasToServer(
+        effectiveCustomerId,
+        effectiveProjectId,
+        {}
+      ).then(async () => {
+        const result = await fetchCustomerOrProjectFormulaSettings(
+          effectiveCustomerId,
+          effectiveProjectId
+        )
+        setCustomFormulas(result.formulas)
+        setFormulaSource(result.source)
+      })
+    } else if (formulaSource === 'builtin' && !effectiveCustomerId && !effectiveProjectId) {
+      setFormulaDirty(false)
+    } else {
+      setFormulaDirty(true)
+      setCustomFormulas((prev) => {
+        const updated = { ...prev }
+        delete updated[selectedModel]
         void saveCustomerOrProjectFormulasToServer(
           effectiveCustomerId,
           effectiveProjectId,
           updated
-        )
-      }
-      return updated
-    })
+        ).then(async () => {
+          setFormulaDirty(false)
+          const result = await fetchCustomerOrProjectFormulaSettings(
+            effectiveCustomerId,
+            effectiveProjectId
+          )
+          setCustomFormulas(result.formulas)
+          setFormulaSource(result.source)
+        })
+        return updated
+      })
+    }
     setSaveStatus(
       language === 'en'
         ? 'Reset to workshop defaults'
@@ -699,16 +744,21 @@ export default function Settings({
     )
     if (!confirmed) return
 
+    setFormulaDirty(true)
     setCustomFormulas({})
-    if (effectiveCustomerId || effectiveProjectId) {
-      void saveCustomerOrProjectFormulasToServer(
+    void saveCustomerOrProjectFormulasToServer(
+      effectiveCustomerId,
+      effectiveProjectId,
+      {}
+    ).then(async () => {
+      setFormulaDirty(false)
+      const result = await fetchCustomerOrProjectFormulaSettings(
         effectiveCustomerId,
-        effectiveProjectId,
-        {}
+        effectiveProjectId
       )
-    } else {
-      clearDraftFormulas()
-    }
+      setCustomFormulas(result.formulas)
+      setFormulaSource(result.source)
+    })
     setSaveStatus(
       language === 'en'
         ? 'All models reset to defaults'
