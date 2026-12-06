@@ -933,6 +933,58 @@ export default function Settings({
             : 'ஒவ்வொரு வாடிக்கையாளருக்கும் தனித்தனியாக வெட்டு கழித்தல் மற்றும் கண்ணாடி கணக்கீடுகளை மாற்றவும்.'}
         </p>
 
+        <section className="settings-shop-default" aria-labelledby="settings-shop-default-title">
+          <div className="settings-shop-default-header">
+            <div>
+              <h3 id="settings-shop-default-title">
+                {language === 'en'
+                  ? 'Shop-Wide Default Formula'
+                  : 'கடைமுழுவதுமான இயல்புநிலை ஃபார்முலா'}
+              </h3>
+              <p>
+                {language === 'en'
+                  ? 'Set the baseline fabrication formulas used when no customer or project override applies.'
+                  : 'வாடிக்கையாளர் அல்லது திட்ட மாற்று ஃபார்முலா இல்லாதபோது பயன்படுத்தப்படும் அடிப்படை ஃபார்முலாக்களை அமைக்கவும்.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="settings-shop-default-btn"
+              onClick={() => void handleCustomerDropdownChange('')}
+              aria-pressed={!effectiveCustomerId && !effectiveProjectId}
+            >
+              {language === 'en'
+                ? 'Edit Shop Default'
+                : 'கடை இயல்புநிலையைத் திருத்து'}
+            </button>
+          </div>
+
+          <div className="settings-scope-status" aria-live="polite">
+            <span>
+              {language === 'en' ? 'Active scope:' : 'செயலில் உள்ள வரம்பு:'}
+            </span>
+            <strong>
+              {effectiveProjectId
+                ? language === 'en'
+                  ? 'Project-Specific Override'
+                  : 'திட்டத்திற்கான மாற்று ஃபார்முலா'
+                : effectiveCustomerId
+                  ? language === 'en'
+                    ? 'Customer-Specific Override'
+                    : 'வாடிக்கையாளருக்கான மாற்று ஃபார்முலா'
+                  : language === 'en'
+                    ? 'Shop-Wide Default'
+                    : 'கடைமுழுவதுமான இயல்புநிலை'}
+            </strong>
+          </div>
+
+          <p className="settings-formula-priority">
+            {language === 'en'
+              ? 'Formula priority: Project → Customer → Shop Default → Built-in.'
+              : 'ஃபார்முலா முன்னுரிமை: திட்டம் → வாடிக்கையாளர் → கடை இயல்புநிலை → உள்ளமைந்தது.'}
+          </p>
+        </section>
+
         <div
           style={{
             marginTop: '12px',
@@ -976,8 +1028,8 @@ export default function Settings({
           >
             <option value="">
               {language === 'en'
-                ? '-- Select Customer (Workshop Default Preview) --'
-                : '-- வாடிக்கையாளரைத் தேர்ந்தெடுக்கவும் --'}
+                ? 'Shop-Wide Default'
+                : 'கடைமுழுவதுமான இயல்புநிலை'}
             </option>
             {customers.map((customer) => {
               const proj = projectByCustomerId[customer.id]
