@@ -23,6 +23,75 @@
   color: #64748b;
 }
 
+.settings-shop-default {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+}
+
+.settings-shop-default-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.settings-shop-default-header h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  color: #1e3a8a;
+}
+
+.settings-shop-default-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #475569;
+}
+
+.settings-shop-default-btn {
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.settings-shop-default-btn:hover {
+  background: #1d4ed8;
+}
+
+.settings-shop-default-btn:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.3);
+  outline-offset: 2px;
+}
+
+.settings-scope-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.settings-scope-status strong {
+  color: #0f172a;
+}
+
+.settings-formula-priority {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
 .settings-layout {
   display: grid;
   grid-template-columns: 280px 1fr;
@@ -289,5 +358,16 @@
 @media (max-width: 840px) {
   .settings-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .settings-shop-default {
+    padding: 16px;
+  }
+
+  .settings-shop-default-header {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
